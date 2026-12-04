@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+
+{% block title %}Vaccine Planner - Happy Pets Clinic{% endblock %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/vaccine_planner.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="planner-shell">
+    <aside class="planner-sidebar">
+        <a class="brand" href="{{ url_for('dashboard') }}">
+            <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-paw"></i></span>
+            <span><strong>Happy Pets</strong><small>Clinic Management</small></span>
+        </a>
+
+        <nav class="sidebar-nav" aria-label="Main navigation">
+            <a class="nav-link" href="{{ url_for('dashboard') }}">
+                <i class="fa-solid fa-house" aria-hidden="true"></i><span>Dashboard</span>
+            </a>
+            <span class="nav-link is-muted" aria-disabled="true">
+                <i class="fa-solid fa-paw" aria-hidden="true"></i><span>Pets</span>
+            </span>
+            <a class="nav-link is-active" href="{{ url_for('planner') }}" aria-current="page">
+                <i class="fa-solid fa-syringe" aria-hidden="true"></i><span>Vaccine Planner</span>
+            </a>
+            <span class="nav-link is-muted" aria-disabled="true">
+                <i class="fa-solid fa-list-check" aria-hidden="true"></i><span>Pet List</span>
+            </span>
+            <span class="nav-link is-muted" aria-disabled="true">
+                <i class="fa-solid fa-clipboard-medical" aria-hidden="true"></i><span>Health Records</span>
+            </span>
+            <span class="nav-link is-muted" aria-disabled="true">
+                <i class="fa-solid fa-gear" aria-hidden="true"></i><span>Settings</span>
+            </span>
+        </nav>
+
+        <a class="nav-link logout-link" href="{{ url_for('auth.logout') }}">
+            <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>Logout</span>
+        </a>
+    </aside>
+
+    <main class="planner-main">
+        <div class="planner-content">
+            <section class="pet-summary" aria-labelledby="pet-name">
+                <div class="pet-identity">
+                    <div class="pet-avatar" aria-hidden="true"><i class="fa-solid fa-dog"></i></div>
+                    <div>
+                        <div class="pet-title">
+                            <h1 id="pet-name">Tommy</h1>
+                            <span class="patient-badge">Active Patient</span>
+                        </div>
+                        <p>Dog <span aria-hidden="true">•</span> 3 Months <span aria-hidden="true">•</span> Golden Retriever (Male)</p>
+                    </div>
+                </div>
+                <dl class="pet-metrics">
+                    <div><dt>Weight</dt><dd>6.8 kg</dd></div>
+                    <div><dt>Temperature</dt><dd>38.5 °C</dd></div>
+                    <div><dt>Next Vet Visit</dt><dd class="next-visit">Oct 24 (2 weeks)</dd></div>
+                </dl>
+            </section>
+
+            <div class="planner-panels">
+                <section class="planner-card vaccine-card" aria-labelledby="vaccine-title">
+                    <h2 id="vaccine-title"><span class="section-icon"><i class="fa-solid fa-syringe" aria-hidden="true"></i></span>Vaccine Schedule (Based on Age)</h2>
+                    <div class="table-wrap">
+                        <table class="vaccine-table">
+                            <thead><tr><th scope="col">Vaccine</th><th scope="col">Due Age</th><th scope="col">Status</th></tr></thead>
+                            <tbody>
+                                <tr><td><i class="fa-solid fa-syringe vaccine-row-icon" aria-hidden="true"></i> DHPP (1st Dose)</td><td>6 - 8 Weeks</td><td><span class="status status-complete">Completed</span></td></tr>
+                                <tr><td><i class="fa-solid fa-syringe vaccine-row-icon" aria-hidden="true"></i> DHPP (2nd Dose)</td><td>10 - 12 Weeks</td><td><span class="status status-upcoming">Upcoming</span></td></tr>
+                                <tr><td><i class="fa-solid fa-syringe vaccine-row-icon" aria-hidden="true"></i> DHPP Booster</td><td>16 Weeks</td><td><span class="status status-upcoming">Upcoming</span></td></tr>
+                                <tr><td><i class="fa-solid fa-syringe vaccine-row-icon" aria-hidden="true"></i> Rabies (1st Dose)</td><td>4 - 6 Months</td><td><span class="status status-upcoming">Upcoming</span></td></tr>
+                                <tr><td><i class="fa-solid fa-syringe vaccine-row-icon" aria-hidden="true"></i> Rabies Booster</td><td>Annually</td><td><span class="status status-upcoming">Upcoming</span></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="schedule-note">Note: Schedule may vary. Please consult your vet.</p>
+                </section>
+
+                <section class="planner-card meal-card" aria-labelledby="meal-title">
+                    <h2 id="meal-title"><span class="section-icon"><i class="fa-solid fa-bone" aria-hidden="true"></i></span>Recommended Meal Plan</h2>
+                    <dl class="meal-list">
+                        <div class="meal-item">
+                            <span class="meal-icon"><i class="fa-solid fa-glass-water" aria-hidden="true"></i></span>
+                            <div><dt>Daily Meals</dt><dd>3 Meals / Day</dd></div>
+                        </div>
+                        <div class="meal-item">
+                            <span class="meal-icon"><i class="fa-solid fa-drumstick-bite" aria-hidden="true"></i></span>
+                            <div><dt>Food Type</dt><dd>High Protein Puppy Food</dd></div>
+                        </div>
+                        <div class="meal-item">
+                            <span class="meal-icon"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i></span>
+                            <div><dt>Portion Guide</dt><dd>Small portions based on body weight</dd></div>
+                        </div>
+                        <div class="meal-item">
+                            <span class="meal-icon"><i class="fa-solid fa-droplet" aria-hidden="true"></i></span>
+                            <div><dt>Water</dt><dd>Fresh water should be available all the time</dd></div>
+                        </div>
+                    </dl>
+                </section>
+            </div>
+
+            <section class="planner-card life-stage-card" aria-labelledby="life-stage-title">
+                <h2 id="life-stage-title"><span class="section-icon"><i class="fa-regular fa-circle-dot" aria-hidden="true"></i></span>Life Stage Guide (By Age)</h2>
+                <div class="life-stages">
+                    <div class="life-stage current-stage">
+                        <span class="stage-icon"><i class="fa-solid fa-paw" aria-hidden="true"></i></span>
+                        <div><h3>0 - 3 Months</h3><p>Puppy / Kitten</p><span class="current-label">Current Stage</span></div>
+                    </div>
+                    <span class="stage-arrow" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
+                    <div class="life-stage">
+                        <span class="stage-icon"><i class="fa-solid fa-paw" aria-hidden="true"></i></span>
+                        <div><h3>4 - 12 Months</h3><p>Growing Stage</p></div>
+                    </div>
+                    <span class="stage-arrow" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
+                    <div class="life-stage">
+                        <span class="stage-icon"><i class="fa-solid fa-paw" aria-hidden="true"></i></span>
+                        <div><h3>12+ Months</h3><p>Adult Stage</p></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+</div>
+{% endblock %}
