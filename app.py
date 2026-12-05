@@ -1,4 +1,7 @@
-from flask import Flask, render_template, redirect, url_for, request, jsonify
+import os
+import requests
+from datetime import datetime, date
+from flask import Flask, render_template, redirect, url_for, request, jsonify, flash
 from flask_login import LoginManager, login_required
 from models import db, User, Pet
 from auth.routes import auth_bp
@@ -7,6 +10,9 @@ app = Flask(__name__)
 app.config['SECRET_KEY'] = 'happy_pets_secret_key_123'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///happypets.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+# Optional Gemini API Key for Floating AI Care Assistant
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "YOUR_GEMINI_API_KEY")
 
 db.init_app(app)
 
@@ -18,7 +24,7 @@ login_manager.init_app(app)
 def load_user(user_id):
     return User.query.get(int(user_id))
 
-# Register Authentication Blueprint
+# Register Authentication Blueprint (Leader's Module - Untouched)
 app.register_blueprint(auth_bp)
 
 @app.route('/')
@@ -30,17 +36,62 @@ def index():
 def dashboard():
     return render_template('dashboard.html', active_page='dashboard')
 
-# ==================== PET RECORDS ROUTES (YOUR MODULE) ====================
+# ==================== YOUR MODULE: PET RECORDS & REGISTRATION ====================
 
 @app.route('/pet-list')
 @login_required
 def pet_list():
     return render_template('PetList.html', active_page='pet_list')
 
-@app.route('/register-pet')
+@app.route('/register-pet', methods=['GET', 'POST'])
 @login_required
 def register_pet():
+    if request.method == 'POST':
+        last_pet = Pet.query.order_by(Pet.id.desc()).first()
+        next_num = (last_pet.id + 1) if last_pet else 1
+        pet_code = f"PT-{next_num:03d}"
+
+        dob_str = request.form.get('dob')
+        age_mos = 1
+        if dob_str:
+            try:
+                birth = datetime.strptime(dob_str, "%Y-%m-%d").date()
+                today = date.today()
+                age_mos = max(1, (today.year - birth.year) * 12 + (today.month - birth.month))
+            except ValueError:
+                age_mos = 1
+
+        weight_val = request.form.get('weight')
+
+        new_pet = Pet(
+            pet_code=pet_code,
+            name=request.form.get('pet_name'),
+            species=request.form.get('species'),
+            breed=request.form.get('breed'),
+            dob=dob_str,
+            age_months=age_mos,
+            gender=request.form.get('gender', 'Male'),
+            weight=float(weight_val) if weight_val else None,
+            color_markings=request.form.get('color_markings'),
+            microchip_id=request.form.get('microchip_id'),
+            owner_name=request.form.get('owner_name'),
+            owner_phone=request.form.get('phone_number'),
+            email=request.form.get('email'),
+            emergency_contact=request.form.get('emergency_contact'),
+            address=request.form.get('address'),
+            preferred_vet=request.form.get('preferred_vet'),
+            status='Active'
+        )
+
+        db.session.add(new_pet)
+        db.session.commit()
+
+        flash(f"Successfully registered {new_pet.name} ({pet_code})!", "success")
+        return redirect(url_for('register_pet'))
+
     return render_template('RegisterNewPet.html', active_page='register_pet')
+
+# ==================== AJAX REST APIs FOR PET LIST ====================
 
 @app.route('/api/pets', methods=['GET'])
 @login_required
@@ -60,7 +111,10 @@ def get_pets():
     filtered = []
 
     for p in pets:
-        code = (p.pet_code or f"PT-{p.id:03d}").lower()
+        pet_dict = p.to_dict()
+        code = pet_dict['pet_code'].lower()
+        age_m = pet_dict['age_months']
+
         if search and not (
             search in code or
             search in p.name.lower() or
@@ -69,14 +123,14 @@ def get_pets():
         ):
             continue
 
-        if age_filter == '0-12' and not (p.age_months <= 12):
+        if age_filter == '0-12' and not (age_m <= 12):
             continue
-        elif age_filter == '13-36' and not (13 <= p.age_months <= 36):
+        elif age_filter == '13-36' and not (13 <= age_m <= 36):
             continue
-        elif age_filter == '37+' and not (p.age_months >= 37):
+        elif age_filter == '37+' and not (age_m >= 37):
             continue
 
-        filtered.append(p.to_dict())
+        filtered.append(pet_dict)
 
     return jsonify(filtered)
 
@@ -87,22 +141,14 @@ def create_pet():
     last_pet = Pet.query.order_by(Pet.id.desc()).first()
     next_num = (last_pet.id + 1) if last_pet else 1
 
-    weight_val = data.get('weight_kg')
-    weight_float = float(weight_val) if weight_val not in (None, '') else None
-
     new_pet = Pet(
         pet_code=f"PT-{next_num:03d}",
         name=data['name'],
         species=data['pet_type'],
-        breed=data.get('breed', ''),
+        breed=data['breed'],
         age_months=int(data['age_months']),
-        gender=data.get('gender', 'Male'),
-        weight_kg=weight_float,
         owner_name=data['owner_name'],
         owner_phone=data.get('owner_phone', 'N/A'),
-        owner_email=data.get('owner_email', ''),
-        owner_address=data.get('owner_address', ''),
-        medical_notes=data.get('medical_notes', ''),
         status=data.get('status', 'Active')
     )
     db.session.add(new_pet)
@@ -139,16 +185,51 @@ def delete_pet(pet_id):
     db.session.commit()
     return jsonify({'message': 'Deleted'})
 
+# ==================== FLOATING AI CARE ASSISTANT API ====================
+
+@app.route('/api/ai-assistant', methods=['POST'])
+@login_required
+def ai_assistant():
+    data = request.get_json()
+    user_message = data.get('message', '').strip()
+    if not user_message:
+        return jsonify({'reply': 'Please enter a question about pet care or symptoms.'}), 400
+
+    if GEMINI_API_KEY == "YOUR_GEMINI_API_KEY":
+        pets_count = Pet.query.count()
+        return jsonify({
+            'reply': f"AI Assistant is active! Currently {pets_count} pets are registered in the system. Add your GEMINI_API_KEY in app.py for live AI advice."
+        })
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+    payload = {
+        "contents": [{
+            "parts": [{
+                "text": (
+                    "You are the Happy Pets Clinic AI Care Assistant. Provide concise, friendly veterinary care "
+                    "and registration guidance for clinic staff and doctors.\n\n"
+                    f"User Question: {user_message}"
+                )
+            }]
+        }]
+    }
+    try:
+        res = requests.post(url, json=payload, timeout=15)
+        result = res.json()
+        return jsonify({'reply': result['candidates'][0]['content']['parts'][0]['text']})
+    except Exception:
+        return jsonify({'reply': 'AI Assistant is temporarily unavailable.'}), 500
+
 # ==================== SEED SAMPLE PETS ====================
 
 def seed_pets():
     if not Pet.query.first():
         pets = [
-            Pet(pet_code='PT-001', name='Tommy', species='Dog', breed='Golden Retriever', age_months=24, gender='Male', weight_kg=28.5, owner_name='Kamal', owner_phone='0771234567', status='Active'),
-            Pet(pet_code='PT-002', name='Milo', species='Cat', breed='Persian', age_months=12, gender='Male', weight_kg=4.2, owner_name='Nimal', owner_phone='0712345678', status='Active'),
-            Pet(pet_code='PT-003', name='Bruno', species='Dog', breed='Labrador', age_months=36, gender='Male', weight_kg=31.0, owner_name='Amal', owner_phone='0763456789', status='Active'),
-            Pet(pet_code='PT-004', name='Luna', species='Cat', breed='Siamese', age_months=8, gender='Female', weight_kg=3.5, owner_name='Rashmi', owner_phone='0754567890', status='Active'),
-            Pet(pet_code='PT-005', name='Buddy', species='Dog', breed='Beagle', age_months=48, gender='Male', weight_kg=12.0, owner_name='Saman', owner_phone='0725678901', status='Inactive'),
+            Pet(pet_code='PT-001', name='Tommy', species='Dog', breed='Golden Retriever', age_months=24, gender='Male', owner_name='Kamal', owner_phone='0771234567', status='Active'),
+            Pet(pet_code='PT-002', name='Milo', species='Cat', breed='Persian', age_months=12, gender='Male', owner_name='Nimal', owner_phone='0712345678', status='Active'),
+            Pet(pet_code='PT-003', name='Bruno', species='Dog', breed='Labrador', age_months=36, gender='Male', owner_name='Amal', owner_phone='0763456789', status='Active'),
+            Pet(pet_code='PT-004', name='Luna', species='Cat', breed='Siamese', age_months=8, gender='Female', owner_name='Rashmi', owner_phone='0754567890', status='Active'),
+            Pet(pet_code='PT-005', name='Buddy', species='Dog', breed='Beagle', age_months=48, gender='Male', owner_name='Saman', owner_phone='0725678901', status='Inactive'),
         ]
         db.session.add_all(pets)
         db.session.commit()
