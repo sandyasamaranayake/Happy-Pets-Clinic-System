@@ -3,11 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Happy Pets Clinic Management System</title>
+    <title>{% block title %}Happy Pets Clinic Management System{% endblock %}</title>
     <!-- Bootstrap 5 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- FontAwesome Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- FontAwesome & Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <!-- Google Fonts -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     
@@ -15,14 +16,120 @@
         body {
             font-family: 'Inter', sans-serif;
             background-color: #f4f7fe;
+            color: #1E293B;
             min-height: 100vh;
             margin: 0;
+            overflow-x: hidden;
         }
+        .clinic-sidebar {
+            width: 260px;
+            min-height: 100vh;
+            background-color: #FFFFFF;
+            border-right: 1px solid #E2E8F0;
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: 1030;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 1.25rem;
+            transition: transform 0.25s ease;
+        }
+        .clinic-main {
+            margin-left: 260px;
+            padding: 2rem;
+            min-height: 100vh;
+        }
+        @media (max-width: 991.98px) {
+            .clinic-sidebar { transform: translateX(-100%); }
+            .clinic-sidebar.show { transform: translateX(0); }
+            .clinic-main { margin-left: 0; padding: 1.25rem; }
+        }
+        .sidebar-link {
+            display: flex; align-items: center; gap: 12px;
+            padding: 10px 14px; border-radius: 12px;
+            background-color: #FFFFFF; color: #475569;
+            font-weight: 500; font-size: 0.9rem;
+            text-decoration: none; margin-bottom: 6px;
+            transition: all 0.2s ease;
+        }
+        .link-dashboard:hover, .link-dashboard.active { background-color: #146EBE; color: #FFFFFF !important; }
+        .link-dashboard:hover i, .link-dashboard.active i { color: #FFFFFF !important; }
+        .link-register:hover, .link-register.active { background-color: #0D6EFD; color: #FFFFFF !important; }
+        .link-register:hover i, .link-register.active i { color: #FFFFFF !important; }
+        .link-petlist:hover, .link-petlist.active { background-color: #0DCAF0; color: #FFFFFF !important; font-weight: 600; }
+        .link-petlist:hover i, .link-petlist.active i { color: #FFFFFF !important; }
+        .sidebar-logout {
+            display: flex; align-items: center; gap: 12px;
+            padding: 10px 14px; border-radius: 12px;
+            background-color: #FFFFFF; border: 1px solid #E2E8F0;
+            color: #475569; font-weight: 600; font-size: 0.9rem;
+            text-decoration: none; transition: all 0.2s ease;
+        }
+        .sidebar-logout:hover { background-color: #DC3545; border-color: #DC3545; color: #FFFFFF; }
+        .sidebar-logout:hover i { color: #FFFFFF !important; }
     </style>
 </head>
 <body>
-    {% block content %}{% endblock %}
+    {% if current_user.is_authenticated and active_page in ['pet_list', 'register_pet'] %}
+    <!-- Mobile Top Navbar -->
+    <div class="d-lg-none bg-white border-bottom px-3 py-2 d-flex align-items-center justify-content-between sticky-top">
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge p-2 rounded-3" style="background-color: #146EBE;"><i class="bi bi-heart-pulse-fill"></i></span>
+            <span class="fw-bold text-dark">Happy Pets Clinic</span>
+        </div>
+        <button class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('clinicSidebar').classList.toggle('show')">
+            <i class="bi bi-list fs-5"></i>
+        </button>
+    </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- Left White Sidebar (Only shows on PetList & RegisterNewPet pages) -->
+    <aside id="clinicSidebar" class="clinic-sidebar">
+        <div>
+            <div class="d-flex align-items-center gap-3 px-2 py-2 mb-4">
+                <div class="rounded-3 d-flex align-items-center justify-content-center text-white" style="width: 40px; height: 40px; background-color: #146EBE;">
+                    <i class="bi bi-heart-pulse-fill fs-5"></i>
+                </div>
+                <div>
+                    <div class="fw-bold text-dark" style="font-size: 0.96rem;">Happy Pets Clinic</div>
+                    <div class="fw-bold text-uppercase" style="font-size: 0.64rem; letter-spacing: 0.06em; color: #146EBE;">Management System</div>
+                </div>
+            </div>
+            <nav>
+                <a href="{{ url_for('dashboard') }}" class="sidebar-link link-dashboard {% if active_page == 'dashboard' %}active{% endif %}">
+                    <i class="bi bi-grid-fill" style="color: #146EBE;"></i>
+                    <span>Dashboard</span>
+                </a>
+                {% if current_user.role != 'Pet Owner' %}
+                <a href="{{ url_for('register_pet') }}" class="sidebar-link link-register {% if active_page == 'register_pet' %}active{% endif %}">
+                    <i class="bi bi-plus-circle-fill" style="color: #0D6EFD;"></i>
+                    <span>Register New Pet</span>
+                </a>
+                <a href="{{ url_for('pet_list') }}" class="sidebar-link link-petlist {% if active_page == 'pet_list' %}active{% endif %}">
+                    <i class="bi bi-list-ul" style="color: #0DCAF0;"></i>
+                    <span>Pet List</span>
+                </a>
+                {% endif %}
+            </nav>
+        </div>
+        <div class="pt-3 border-top">
+            <a href="{{ url_for('auth.logout') }}" class="sidebar-logout">
+                <i class="bi bi-box-arrow-right text-danger"></i>
+                <span>Logout</span>
+            </a>
+        </div>
+    </aside>
+
+    <main class="clinic-main">
+        {% block content %}{% endblock %}
+    </main>
+    {% else %}
+        <!-- Login, Register & Dashboard render without sidebar just like before -->
+        {{ self.content() }}
+    {% endif %}
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    {% block extra_js %}{% endblock %}
 </body>
 </html>
