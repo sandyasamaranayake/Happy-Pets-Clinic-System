@@ -1,6 +1,6 @@
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
-from datetime import datetime
+from datetime import datetime, date
 
 db = SQLAlchemy()
 
@@ -18,17 +18,34 @@ class Pet(db.Model):
     pet_code = db.Column(db.String(20), unique=True, nullable=True)
     name = db.Column(db.String(100), nullable=False)
     species = db.Column(db.String(50), nullable=False)
-    breed = db.Column(db.String(100))
-    age_months = db.Column(db.Integer, nullable=False)
+    breed = db.Column(db.String(100), nullable=False)
+    dob = db.Column(db.String(20), nullable=True)
+    age_months = db.Column(db.Integer, nullable=False, default=1)
     gender = db.Column(db.String(20), nullable=True, default='Male')
-    weight_kg = db.Column(db.Float, nullable=True)
+    weight = db.Column(db.Float, nullable=True)
+    color_markings = db.Column(db.String(150), nullable=True)
+    microchip_id = db.Column(db.String(100), nullable=True)
+
+    # Owner Details
     owner_name = db.Column(db.String(100), nullable=False)
-    owner_phone = db.Column(db.String(20), nullable=False)
-    owner_email = db.Column(db.String(120), nullable=True)
-    owner_address = db.Column(db.String(250), nullable=True)
-    medical_notes = db.Column(db.Text, nullable=True)
+    owner_phone = db.Column(db.String(30), nullable=False)
+    email = db.Column(db.String(120), nullable=True)
+    emergency_contact = db.Column(db.String(30), nullable=True)
+    address = db.Column(db.String(250), nullable=True)
+    preferred_vet = db.Column(db.String(100), nullable=True)
     status = db.Column(db.String(20), default='Active')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def calculate_age_months(self):
+        if self.dob:
+            try:
+                birth = datetime.strptime(self.dob, "%Y-%m-%d").date()
+                today = date.today()
+                months = (today.year - birth.year) * 12 + (today.month - birth.month)
+                return max(1, months)
+            except ValueError:
+                pass
+        return self.age_months or 1
 
     def to_dict(self):
         return {
@@ -37,13 +54,12 @@ class Pet(db.Model):
             'name': self.name,
             'pet_type': self.species,
             'breed': self.breed or '',
-            'age_months': self.age_months,
+            'dob': self.dob or '',
+            'age_months': self.calculate_age_months(),
             'gender': self.gender or 'Male',
-            'weight_kg': self.weight_kg or '',
+            'weight': self.weight or '',
             'owner_name': self.owner_name,
             'owner_phone': self.owner_phone or '',
-            'owner_email': self.owner_email or '',
-            'owner_address': self.owner_address or '',
-            'medical_notes': self.medical_notes or '',
+            'preferred_vet': self.preferred_vet or '',
             'status': self.status or 'Active'
         }
