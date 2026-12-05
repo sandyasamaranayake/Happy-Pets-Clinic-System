@@ -16,6 +16,44 @@ auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
 # Mock store for OTP codes
 otp_store = {}
 
+import os
+import smtplib
+from email.message import EmailMessage
+import random
+from flask import Blueprint, render_template, redirect, url_for, request, flash
+from flask_login import login_user, logout_user, login_required, current_user
+from werkzeug.security import generate_password_hash, check_password_hash
+from models import db, User
+
+# Blueprint setup for authentication module
+auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
+
+# Mock store for OTP codes
+otp_store = {}
+
+
+def send_reset_otp_email(to_email, username, otp_code):
+    sender_email = os.environ.get("MAIL_USERNAME")
+    app_password = os.environ.get("MAIL_PASSWORD")
+
+    if not sender_email or not app_password:
+        raise ValueError("MAIL_USERNAME හෝ MAIL_PASSWORD environment variables set කර නැහැ.")
+
+    msg = EmailMessage()
+    msg["Subject"] = "Password Reset OTP - Happy Pets Clinic"
+    msg["From"] = sender_email
+    msg["To"] = to_email
+    msg.set_content(
+        f"Hello {username},\n\n"
+        f"Your OTP code to reset your password is: {otp_code}\n\n"
+        f"If you did not request this, please ignore this email.\n\n"
+        f"Happy Pets Clinic"
+    )
+
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+        smtp.login(sender_email, app_password)
+        smtp.send_message(msg)
+
 @auth_bp.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
@@ -92,17 +130,24 @@ def forgot_password():
         if action == 'send_link':
             flash(f'Password reset link has been sent to {email}', 'success')
             return redirect(url_for('auth.forgot_password'))
-
         elif action == 'send_otp':
             otp = random.randint(100000, 999999)
             otp_store[email] = otp
-            print(f"Generated OTP for {email}: {otp}")
-            
-            flash(f'OTP sent to {email}. (Check terminal for test OTP)', 'info')
+
+            user = User.query.filter_by(username=email).first()
+            username = user.username if user else email
+
+            try:
+                send_reset_otp_email(email, username, otp)
+                flash(f'OTP sent to {email}. Please check your email inbox.', 'success')
+            except Exception as e:
+                print(f"Email sending error: {e}")
+                flash('Failed to send OTP email. Please try again.', 'danger')
+
             return redirect(url_for('auth.verify_otp', email=email))
 
     return render_template('auth/forgot_password.html')
-
+            
 
 @auth_bp.route('/verify-otp', methods=['GET', 'POST'])
 def verify_otp():
@@ -114,7 +159,7 @@ def verify_otp():
 
         if stored_otp and str(stored_otp) == user_otp:
            
-            user = User.query.filter_by(email=email).first()
+            user = User.query.filter_by(username=email).first()
             if user:
                 user.password = generate_password_hash('1234')
                 db.session.commit()
