@@ -3,6 +3,7 @@ from flask_login import LoginManager, login_required
 from models import db, User
 from auth.routes import auth_bp
 from ai_assistant import ai_bp  # Dilshan - AI Care Assistant (HP-9, HP-10)
+from settings import settings_bp  # Dilshan - Account Settings (HP-11, HP-12)
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'happy_pets_secret_key_123'
@@ -24,6 +25,9 @@ app.register_blueprint(auth_bp)
 
 # Register AI Care Assistant Blueprint
 app.register_blueprint(ai_bp)
+
+# Register Account Settings Blueprint
+app.register_blueprint(settings_bp)
 
 @app.route('/')
 def index():

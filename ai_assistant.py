@@ -7,8 +7,10 @@ from google.genai import types
 
 # 1. Read the secret key from the .env file
 load_dotenv()
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
-MODEL = "gemini-flash-latest"
+# No key -> the rest of the site still runs; only the AI says it's unavailable
+API_KEY = os.getenv("GEMINI_API_KEY")
+client = genai.Client(api_key=API_KEY) if API_KEY else None
+MODEL = "gemini-3.5-flash"
 
 # 2. A "Blueprint" = a separate part of the website (only for the AI)
 ai_bp = Blueprint("ai", __name__)
@@ -60,6 +62,10 @@ def ask_ai():
             reply="This sounds serious. Please come to Happy Pets Clinic "
                   "now or call 077 2303599.",
         )
+
+    if client is None:
+        return jsonify(error="The AI is not set up (no GEMINI_API_KEY). "
+                             "Please call the clinic: 077 2303599."), 500
 
     try:
         response = client.models.generate_content(

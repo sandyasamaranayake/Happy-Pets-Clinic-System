@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+  .set-wrap { max-width: 900px; margin: 32px auto; padding: 0 16px; }
+  .set-card { border: 0; border-radius: 18px; box-shadow: 0 10px 30px rgba(30, 42, 74, .08); }
+  .profile-head { background: linear-gradient(135deg, #1e2a4a, #2f4a8a); color: #fff; border-radius: 18px; }
+  .big-avatar { width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,.18);
+                display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 600; }
+  .section-icon { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+  .form-control { border-radius: 10px; padding: 10px 14px; }
+  .form-control[readonly] { background: #f1f4f9; }
+</style>
+
+<div class="set-wrap">
+  <a href="{{ url_for('dashboard') }}" class="btn btn-link text-decoration-none px-0 mb-2">
+    <i class="fa-solid fa-arrow-left me-1"></i> Back to Dashboard
+  </a>
+
+  <div class="profile-head p-4 mb-4 d-flex align-items-center gap-3">
+    <div class="big-avatar">{{ (current_user.name or current_user.username)[0] | upper }}</div>
+    <div>
+      <h4 class="mb-1 fw-semibold">{{ current_user.name }}</h4>
+      <div class="opacity-75">@{{ current_user.username }} · <span class="badge bg-light text-dark">{{ current_user.role }}</span></div>
+    </div>
+  </div>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+        {{ message }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+    {% endfor %}
+  {% endwith %}
+
+  <div class="row g-4">
+    <!-- Profile details -->
+    <div class="col-lg-7">
+      <div class="card set-card h-100">
+        <div class="card-body p-4">
+          <div class="d-flex align-items-center gap-2 mb-4">
+            <div class="section-icon bg-primary-subtle text-primary"><i class="fa-solid fa-user"></i></div>
+            <h5 class="mb-0 fw-semibold">Profile Details</h5>
+          </div>
+          <form method="POST">
+            <input type="hidden" name="action" value="profile">
+            <div class="mb-3">
+              <label class="form-label fw-medium" for="name">Full Name</label>
+              <input class="form-control" id="name" name="name" value="{{ current_user.name }}" required>
+            </div>
+            <div class="row g-3 mb-3">
+              <div class="col-sm-6">
+                <label class="form-label fw-medium" for="username">Username</label>
+                <input class="form-control" id="username" value="{{ current_user.username }}" readonly>
+              </div>
+              <div class="col-sm-6">
+                <label class="form-label fw-medium" for="role">Role</label>
+                <input class="form-control" id="role" value="{{ current_user.role }}" readonly>
+              </div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label fw-medium" for="phone">Contact Number</label>
+              <input class="form-control" id="phone" name="phone" value="{{ current_user.phone or '' }}">
+            </div>
+            <div class="mb-4">
+              <label class="form-label fw-medium" for="address">Address</label>
+              <input class="form-control" id="address" name="address" value="{{ current_user.address or '' }}">
+            </div>
+            <button class="btn btn-primary px-4"><i class="fa-solid fa-floppy-disk me-1"></i> Save Changes</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Change password -->
+    <div class="col-lg-5">
+      <div class="card set-card h-100">
+        <div class="card-body p-4">
+          <div class="d-flex align-items-center gap-2 mb-4">
+            <div class="section-icon bg-warning-subtle text-warning"><i class="fa-solid fa-lock"></i></div>
+            <h5 class="mb-0 fw-semibold">Change Password</h5>
+          </div>
+          <form method="POST">
+            <input type="hidden" name="action" value="password">
+            <div class="mb-3">
+              <label class="form-label fw-medium" for="current_password">Current Password</label>
+              <input type="password" class="form-control" id="current_password" name="current_password" required>
+            </div>
+            <div class="mb-3">
+              <label class="form-label fw-medium" for="new_password">New Password</label>
+              <input type="password" class="form-control" id="new_password" name="new_password" minlength="6" required>
+              <div class="form-text">At least 6 characters.</div>
+            </div>
+            <div class="mb-4">
+              <label class="form-label fw-medium" for="confirm_password">Confirm New Password</label>
+              <input type="password" class="form-control" id="confirm_password" name="confirm_password" minlength="6" required>
+            </div>
+            <button class="btn btn-warning text-white px-4"><i class="fa-solid fa-key me-1"></i> Update Password</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
