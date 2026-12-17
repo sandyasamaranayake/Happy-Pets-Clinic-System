@@ -74,3 +74,7 @@ with app.app_context():
         db.session.add(owner)
         
     db.session.commit()
+
+
+
+    #end of my part

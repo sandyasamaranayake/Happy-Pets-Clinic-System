@@ -197,3 +197,7 @@ def reset_password():
             flash('Passwords do not match.', 'danger')
 
     return render_template('auth/reset_password.html')
+
+
+
+#end of my part
