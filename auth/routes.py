@@ -82,6 +82,7 @@ def register():
     if request.method == 'POST':
         name = request.form.get('name')
         username = request.form.get('username')
+        nic = request.form.get('nic')
         phone = request.form.get('phone')
         address = request.form.get('address')
         password = request.form.get('password')
@@ -98,6 +99,7 @@ def register():
         new_user = User(
             name=name,
             username=username,
+            nic=nic,
             phone=phone,
             address=address,
             password=hashed_pw,
