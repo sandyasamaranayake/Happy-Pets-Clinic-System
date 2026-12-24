@@ -47,7 +47,6 @@ def register():
         phone = request.form.get('phone')
         address = request.form.get('address')
         password = request.form.get('password')
-        role = request.form.get('role')
 
         # Check existing username
         existing_user = User.query.filter_by(username=username).first()
@@ -63,7 +62,7 @@ def register():
             phone=phone,
             address=address,
             password=hashed_pw,
-            role=role
+            role='Pet Owner'
         )
 
         db.session.add(new_user)

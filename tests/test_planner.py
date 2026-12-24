@@ -1,0 +1,504 @@
+import unittest
+from datetime import date
+
+from flask import Flask
+from sqlalchemy import inspect
+from werkzeug.security import check_password_hash
+
+from app import (
+    app as source_app,
+    db,
+    login_manager,
+    migrate_database_schema,
+    vaccine_schedule_for_pet,
+)
+from models import Pet, PetPlannerProfile, User, VaccinationRecord
+
+
+class PlannerRouteTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.test_app = Flask(
+            'planner_tests',
+            root_path=source_app.root_path,
+            template_folder=source_app.template_folder,
+            static_folder=source_app.static_folder,
+        )
+        cls.test_app.config.update(
+            SECRET_KEY=source_app.config['SECRET_KEY'],
+            TESTING=True,
+            SQLALCHEMY_DATABASE_URI='sqlite://',
+            SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        )
+        db.init_app(cls.test_app)
+        login_manager.init_app(cls.test_app)
+        for rule in source_app.url_map.iter_rules():
+            if rule.endpoint == 'static':
+                continue
+            cls.test_app.add_url_rule(
+                rule.rule,
+                endpoint=rule.endpoint,
+                view_func=source_app.view_functions[rule.endpoint],
+                defaults=rule.defaults,
+                methods=rule.methods,
+                subdomain=rule.subdomain,
+                strict_slashes=rule.strict_slashes,
+            )
+        with cls.test_app.app_context():
+            if db.engine.url.database not in (None, '', ':memory:'):
+                raise AssertionError('Planner tests must use an in-memory database.')
+
+    def setUp(self):
+        self.app_context = self.test_app.app_context()
+        self.app_context.push()
+        db.drop_all()
+        db.create_all()
+
+        self.staff = User(
+            name='Clinic Staff',
+            username='planner-test-staff',
+            password='unused',
+            role='Staff',
+        )
+        self.owner = User(
+            name='Pet Owner',
+            username='planner-test-owner',
+            phone='555-0100',
+            password='unused',
+            role='Pet Owner',
+        )
+        self.other_owner = User(
+            name='Pet Owner',
+            username='planner-test-other-owner',
+            phone='555-0101',
+            password='unused',
+            role='Pet Owner',
+        )
+        db.session.add_all([self.staff, self.owner, self.other_owner])
+        db.session.flush()
+
+        self.pet = Pet(
+            owner_id=self.owner.id,
+            age_recorded_on=date.today(),
+            name='Milo',
+            species='Dog',
+            breed='Mixed breed',
+            age_months=3,
+            owner_name=self.owner.name,
+            owner_phone='555-0100',
+        )
+        self.other_pet = Pet(
+            owner_id=self.other_owner.id,
+            age_recorded_on=date.today(),
+            name='Luna',
+            species='Cat',
+            breed='Domestic shorthair',
+            age_months=12,
+            owner_name=self.other_owner.name,
+            owner_phone='555-0101',
+        )
+        db.session.add_all([self.pet, self.other_pet])
+        db.session.commit()
+
+        self.staff_id = self.staff.id
+        self.owner_id = self.owner.id
+        self.other_owner_id = self.other_owner.id
+        self.pet_id = self.pet.id
+        self.other_pet_id = self.other_pet.id
+        self.client = self.test_app.test_client()
+
+    def tearDown(self):
+        db.session.remove()
+        db.drop_all()
+        self.app_context.pop()
+
+    def sign_in(self, user_id):
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(user_id)
+            session['_fresh'] = True
+
+    def test_planner_reads_pet_and_saves_profile_and_vaccination(self):
+        self.sign_in(self.staff_id)
+        response = self.client.get(f'/planner?pet_id={self.pet_id}')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Milo', response.data)
+        self.assertNotIn(b'Tommy', response.data)
+        self.assertIn(b'6-8 weeks', response.data)
+
+        with self.client.session_transaction() as session:
+            csrf_token = session['planner_csrf_token']
+
+        response = self.client.post(
+            f'/planner/pets/{self.pet_id}/profile',
+            data={
+                'csrf_token': csrf_token,
+                'sex': 'Female',
+                'weight_kg': '6.8',
+                'temperature_c': '38.5',
+                'next_vet_visit': '2027-01-15',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        response = self.client.post(
+            f'/planner/pets/{self.pet_id}/vaccinations',
+            data={
+                'csrf_token': csrf_token,
+                'vaccine_code': 'dhpp_1',
+                'administered_on': date.today().isoformat(),
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        response = self.client.post(
+            f'/planner/pets/{self.pet_id}/vaccinations',
+            data={
+                'csrf_token': csrf_token,
+                'vaccine_code': 'dhpp_adult',
+                'administered_on': date.today().isoformat(),
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        response = self.client.get(f'/planner?pet_id={self.pet_id}')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'6.8 kg', response.data)
+        self.assertIn(b'>Done<', response.data)
+        self.assertIn(b'class="recorded-indicator"', response.data)
+        self.assertIn(b'<summary>Record next dose</summary>', response.data)
+        self.assertEqual(PetPlannerProfile.query.filter_by(pet_id=self.pet_id).count(), 1)
+        self.assertEqual(VaccinationRecord.query.filter_by(pet_id=self.pet_id).count(), 2)
+        schedule, _ = vaccine_schedule_for_pet(self.pet)
+        adult_dhpp = next(item for item in schedule if item['code'] == 'dhpp_adult')
+        self.assertEqual(adult_dhpp['status'], 'Done')
+        self.assertEqual(adult_dhpp['next_status'], 'Upcoming')
+        self.assertGreater(adult_dhpp['scheduled_on'], date.today())
+
+    def test_pet_owner_cannot_view_another_owners_pet(self):
+        self.sign_in(self.owner_id)
+        own_pet_response = self.client.get(f'/planner?pet_id={self.pet_id}')
+        other_pet_response = self.client.get(f'/planner?pet_id={self.other_pet_id}')
+        forged_search_response = self.client.get(f'/planner?owner_id={self.staff_id}')
+
+        self.assertEqual(own_pet_response.status_code, 200)
+        self.assertEqual(other_pet_response.status_code, 404)
+        self.assertEqual(forged_search_response.status_code, 200)
+        self.assertNotIn(b'Update pet profile', own_pet_response.data)
+        self.assertIn(f'value="{self.owner_id}"'.encode(), forged_search_response.data)
+        self.assertIn(b'readonly aria-readonly="true"', forged_search_response.data)
+        self.assertIn(b'Milo', forged_search_response.data)
+        self.assertNotIn(b'Luna', forged_search_response.data)
+
+        with self.client.session_transaction() as session:
+            csrf_token = session['planner_csrf_token']
+        write_response = self.client.post(
+            f'/planner/pets/{self.pet_id}/vaccinations',
+            data={
+                'csrf_token': csrf_token,
+                'vaccine_code': 'dhpp_1',
+                'administered_on': date.today().isoformat(),
+            },
+        )
+        self.assertEqual(write_response.status_code, 403)
+
+    def test_cat_has_no_dog_schedule_or_dog_vaccine_write(self):
+        self.sign_in(self.staff_id)
+        response = self.client.get(f'/planner?pet_id={self.other_pet_id}')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'FVRCP - first dose', response.data)
+        self.assertIn(b'Age-appropriate adult cat food', response.data)
+
+        with self.client.session_transaction() as session:
+            csrf_token = session['planner_csrf_token']
+        response = self.client.post(
+            f'/planner/pets/{self.other_pet_id}/vaccinations',
+            data={
+                'csrf_token': csrf_token,
+                'vaccine_code': 'dhpp_1',
+                'administered_on': date.today().isoformat(),
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(VaccinationRecord.query.filter_by(pet_id=self.other_pet_id).count(), 0)
+
+    def test_empty_database_shows_empty_state(self):
+        db.session.delete(self.pet)
+        db.session.delete(self.other_pet)
+        db.session.commit()
+        self.sign_in(self.staff_id)
+
+        response = self.client.get('/planner')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Search for a pet owner', response.data)
+
+    def test_planner_requires_login(self):
+        self.assertEqual(self.client.get('/planner').status_code, 302)
+
+    def test_staff_can_register_pet_and_open_its_planner(self):
+        self.sign_in(self.staff_id)
+        response = self.client.get('/pets/new')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Register a pet', response.data)
+
+        with self.client.session_transaction() as session:
+            csrf_token = session['planner_csrf_token']
+        response = self.client.post(
+            '/pets/new',
+            data={
+                'csrf_token': csrf_token,
+                'name': 'Buddy',
+                'species': 'Dog',
+                'breed': 'Labrador',
+                'owner_id': str(self.owner_id),
+                'age_months': '4',
+            },
+        )
+
+        pet = Pet.query.filter_by(name='Buddy').one()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, f'/planner?pet_id={pet.id}')
+        self.assertEqual(pet.species, 'Dog')
+        self.assertEqual(pet.owner_id, self.owner_id)
+
+    def test_staff_can_create_owner_account_while_registering_pet(self):
+        self.sign_in(self.staff_id)
+        self.client.get('/pets/new')
+        with self.client.session_transaction() as session:
+            csrf_token = session['planner_csrf_token']
+
+        response = self.client.post(
+            '/pets/new',
+            data={
+                'csrf_token': csrf_token,
+                'name': 'New Owner Pet',
+                'species': 'Cat',
+                'age_months': '2',
+                'owner_mode': 'new',
+                'owner_name': 'New Pet Owner',
+                'owner_username': 'new-pet-owner',
+                'owner_phone': '555-0199',
+                'owner_password': 'owner-pass-123',
+                'owner_password_confirm': 'owner-pass-123',
+            },
+        )
+
+        owner = User.query.filter_by(username='new-pet-owner').one()
+        pet = Pet.query.filter_by(name='New Owner Pet').one()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, f'/planner?pet_id={pet.id}')
+        self.assertEqual(owner.role, 'Pet Owner')
+        self.assertEqual(owner.name, 'New Pet Owner')
+        self.assertEqual(owner.phone, '555-0199')
+        self.assertTrue(check_password_hash(owner.password, 'owner-pass-123'))
+        self.assertNotEqual(owner.password, 'owner-pass-123')
+        self.assertEqual(pet.owner_id, owner.id)
+
+    def test_new_owner_account_requires_unique_username_and_matching_passwords(self):
+        self.sign_in(self.staff_id)
+        self.client.get('/pets/new')
+        with self.client.session_transaction() as session:
+            csrf_token = session['planner_csrf_token']
+        response = self.client.post(
+            '/pets/new',
+            data={
+                'csrf_token': csrf_token,
+                'name': 'Unlinked Pet',
+                'species': 'Dog',
+                'age_months': '3',
+                'owner_mode': 'new',
+                'owner_name': 'Duplicate Username',
+                'owner_username': self.owner.username,
+                'owner_password': 'owner-pass-123',
+                'owner_password_confirm': 'different-pass-123',
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b'That username is already registered', response.data)
+        self.assertIn(b'passwords do not match', response.data)
+        self.assertIsNone(Pet.query.filter_by(name='Unlinked Pet').first())
+
+    def test_pet_owner_cannot_register_pet_or_access_pet_list(self):
+        self.sign_in(self.owner_id)
+        self.assertEqual(self.client.get('/pets/new').status_code, 403)
+        self.assertEqual(self.client.get('/pets?owner_id=2').status_code, 403)
+        self.assertEqual(self.client.get(f'/pets/{self.pet_id}/edit').status_code, 403)
+
+    def test_invalid_pet_registration_is_rejected(self):
+        self.client = self.test_app.test_client()
+        self.sign_in(self.staff_id)
+        response = self.client.get('/pets/new')
+        self.assertEqual(response.status_code, 200)
+        with self.client.session_transaction() as session:
+            csrf_token = session['planner_csrf_token']
+        response = self.client.post(
+            '/pets/new',
+            data={
+                'csrf_token': csrf_token,
+                'name': 'Invalid Age',
+                'species': 'Dog',
+                'owner_id': str(self.owner_id),
+                'age_months': '-1',
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b'Age must be between 0 and 600 months', response.data)
+        self.assertIsNone(Pet.query.filter_by(name='Invalid Age').first())
+
+    def test_dashboard_links_to_planner_for_pet_owners(self):
+        self.sign_in(self.owner_id)
+        response = self.client.get('/dashboard')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'View Planners', response.data)
+        self.assertIn(b'href="/planner"', response.data)
+
+    def test_dashboard_links_to_pet_registration_for_staff(self):
+        self.sign_in(self.staff_id)
+        response = self.client.get('/dashboard')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'href="/pets/new"', response.data)
+
+    def test_staff_searches_pet_list_by_owner_id_and_edits_pet(self):
+        self.sign_in(self.staff_id)
+        response = self.client.get(f'/pets?owner_id={self.owner_id}')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Milo', response.data)
+        self.assertNotIn(b'Luna', response.data)
+        self.assertIn(b'Owner ID', response.data)
+        self.assertIn(f'#{self.owner_id}'.encode(), response.data)
+
+        response = self.client.get(f'/pets?owner_id={self.staff_id}')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'No pet owner was found', response.data)
+
+        response = self.client.get(f'/pets/{self.pet_id}/edit')
+        self.assertEqual(response.status_code, 200)
+        with self.client.session_transaction() as session:
+            csrf_token = session['planner_csrf_token']
+        response = self.client.post(
+            f'/pets/{self.pet_id}/edit',
+            data={
+                'csrf_token': csrf_token,
+                'name': 'Milo Updated',
+                'species': 'Dog',
+                'breed': 'Labrador',
+                'owner_id': str(self.owner_id),
+                'age_months': '4',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(db.session.get(Pet, self.pet_id).name, 'Milo Updated')
+
+    def test_planner_searches_by_owner_id_and_owner_is_restricted_to_self(self):
+        self.sign_in(self.staff_id)
+        response = self.client.get(f'/planner?owner_id={self.owner_id}')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Milo', response.data)
+        self.assertNotIn(b'Luna', response.data)
+        self.assertIn(b'Pet Owner ID', response.data)
+
+    def test_staff_can_search_owner_by_name_and_choose_duplicate_by_id(self):
+        self.sign_in(self.staff_id)
+        query = 'Pet Owner'
+
+        pet_list_response = self.client.get('/pets', query_string={'owner_query': query})
+        self.assertEqual(pet_list_response.status_code, 200)
+        self.assertIn(f'#{self.owner_id}'.encode(), pet_list_response.data)
+        self.assertIn(f'#{self.other_owner_id}'.encode(), pet_list_response.data)
+        self.assertIn(b'Duplicate names are listed separately', pet_list_response.data)
+
+        selected_pet_list = self.client.get(
+            '/pets',
+            query_string={'owner_query': query, 'owner_id': self.other_owner_id},
+        )
+        self.assertIn(b'Luna', selected_pet_list.data)
+        self.assertNotIn(b'Milo', selected_pet_list.data)
+
+        planner_response = self.client.get(
+            '/planner',
+            query_string={'owner_query': query},
+        )
+        self.assertEqual(planner_response.status_code, 200)
+        self.assertIn(f'#{self.owner_id}'.encode(), planner_response.data)
+        self.assertIn(f'#{self.other_owner_id}'.encode(), planner_response.data)
+
+        selected_planner = self.client.get(
+            '/planner',
+            query_string={'owner_query': query, 'owner_id': self.other_owner_id},
+        )
+        self.assertEqual(selected_planner.status_code, 200)
+        self.assertIn(b'Luna', selected_planner.data)
+        self.assertNotIn(b'Milo', selected_planner.data)
+
+    def test_admin_can_access_staff_pet_routes(self):
+        admin = User(
+            name='Clinic Admin',
+            username='planner-test-admin',
+            password='unused',
+            role='Admin',
+        )
+        db.session.add(admin)
+        db.session.commit()
+        self.client = self.test_app.test_client()
+        self.sign_in(admin.id)
+
+        self.assertEqual(self.client.get('/pets/new').status_code, 200)
+        self.assertEqual(self.client.get('/pets').status_code, 200)
+        self.assertEqual(self.client.get('/planner').status_code, 200)
+
+        doctor = User(
+            name='Clinic Doctor',
+            username='planner-test-doctor',
+            password='unused',
+            role='Doctor',
+        )
+        db.session.add(doctor)
+        db.session.commit()
+        self.client = self.test_app.test_client()
+        self.sign_in(doctor.id)
+        self.assertEqual(self.client.get('/pets').status_code, 200)
+        self.assertEqual(self.client.get('/planner').status_code, 200)
+
+    def test_profile_update_rejects_missing_csrf_token(self):
+        self.sign_in(self.staff_id)
+        response = self.client.post(
+            f'/planner/pets/{self.pet_id}/profile',
+            data={'sex': 'Male'},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_public_registration_cannot_grant_a_clinic_role(self):
+        response = self.client.post(
+            '/auth/register',
+            data={
+                'name': 'Self-Assigned Admin',
+                'username': 'not-an-admin',
+                'phone': '555-0188',
+                'address': 'Clinic Street',
+                'password': 'password123',
+                'role': 'Admin',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        user = User.query.filter_by(username='not-an-admin').one()
+        self.assertEqual(user.role, 'Pet Owner')
+
+    def test_existing_database_schema_migration_is_safe(self):
+        migrate_database_schema()
+        columns = {column['name'] for column in inspect(db.engine).get_columns('pet')}
+        record_columns = {
+            column['name']
+            for column in inspect(db.engine).get_columns('vaccination_record')
+        }
+
+        self.assertIn('owner_id', columns)
+        self.assertIn('age_recorded_on', columns)
+        self.assertIn('next_due_on', record_columns)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -16,7 +16,7 @@
     <div class="row g-4">
 
 
-        {% if current_user.role != 'Pet Owner' %}
+        {% if current_user.role|lower != 'pet owner' %}
             <!-- 1. Register New Pet -->
             <div class="col-md-6 col-lg-4">
                 <div class="card h-100 shadow-sm border-0">
@@ -28,28 +28,12 @@
                             <h5 class="card-title fw-bold">Register New Pet</h5>
                             <p class="card-text text-muted">Register a new patient and owner profile into the clinic system.</p>
                         </div>
-                        <a href="#" class="btn btn-primary mt-3">Go to Registration</a>
+                        <a href="{{ url_for('register_pet') }}" class="btn btn-primary mt-3">Go to Registration</a>
                     </div>
                 </div>
             </div>
 
-            <!-- 2. Vaccine & Meal Planner -->
-            <div class="col-md-6 col-lg-4">
-                <div class="card h-100 shadow-sm border-0">
-                    <div class="card-body d-flex flex-column justify-content-between">
-                        <div>
-                            <div class="text-success mb-3">
-                                <i class="fa-solid fa-syringe fa-2x"></i>
-                            </div>
-                            <h5 class="card-title fw-bold">Vaccine & Meal Planner</h5>
-                            <p class="card-text text-muted">Manage vaccination schedules and recommended meal plans.</p>
-                        </div>
-                        <a href="{{ url_for('planner') }}" class="btn btn-success mt-3">View Planners</a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 3. Pet List -->
+            <!-- 2. Pet List -->
             <div class="col-md-6 col-lg-4">
                 <div class="card h-100 shadow-sm border-0">
                     <div class="card-body d-flex flex-column justify-content-between">
@@ -60,11 +44,27 @@
                             <h5 class="card-title fw-bold">Pet List</h5>
                             <p class="card-text text-muted">Browse and search all registered pets in the clinic database.</p>
                         </div>
-                        <a href="#" class="btn btn-info text-white mt-3">View Pet List</a>
+                        <a href="{{ url_for('pet_list') }}" class="btn btn-info text-white mt-3">View Pet List</a>
                     </div>
                 </div>
             </div>
         {% endif %}
+
+        <!-- Vaccine & Meal Planner is available to clinic staff and pet owners. -->
+        <div class="col-md-6 col-lg-4">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="text-success mb-3">
+                            <i class="fa-solid fa-syringe fa-2x"></i>
+                        </div>
+                        <h5 class="card-title fw-bold">Vaccine & Meal Planner</h5>
+                        <p class="card-text text-muted">View vaccination records and age-based meal guidance for registered pets.</p>
+                    </div>
+                    <a href="{{ url_for('planner') }}" class="btn btn-success mt-3">View Planners</a>
+                </div>
+            </div>
+        </div>
 
 
 

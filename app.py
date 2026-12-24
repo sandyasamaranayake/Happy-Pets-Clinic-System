@@ -1,6 +1,14 @@
-from flask import Flask, render_template, redirect, url_for
-from flask_login import LoginManager, login_required
-from models import db, User
+import hmac
+import math
+import secrets
+from datetime import date, timedelta
+
+import click
+from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from flask_login import LoginManager, current_user, login_required
+from sqlalchemy import inspect, text
+from werkzeug.security import generate_password_hash
+from models import db, Pet, PetPlannerProfile, User, VaccinationRecord
 from auth.routes import auth_bp
 
 app = Flask(__name__)
@@ -16,10 +24,194 @@ login_manager.init_app(app)
 
 @login_manager.user_loader
 def load_user(user_id):
-    return User.query.get(int(user_id))
+    return db.session.get(User, int(user_id))
 
 # Register Authentication Blueprint
 app.register_blueprint(auth_bp)
+
+CLINIC_ROLES = {'doctor', 'staff', 'admin'}
+PET_SPECIES = [
+    'Dog', 'Cat', 'Rabbit', 'Ferret', 'Bird', 'Monkey', 'Cow', 'Goat',
+    'Sheep', 'Pig', 'Horse', 'Donkey', 'Chicken', 'Duck', 'Poultry', 'Other',
+]
+
+# Initial due dates are calculated from the pet's registered age and are
+# reminders for staff review, not a substitute for veterinarian instructions.
+VACCINE_SCHEDULES = {
+    'dog': [
+        ('dhpp_1', 'DHPP - first dose', 42, '6-8 weeks', None, ''),
+        ('dhpp_2', 'DHPP - booster', 70, '10-12 weeks', None, ''),
+        ('dhpp_3', 'DHPP - final puppy booster', 112, '14-16 weeks', None, 'Final puppy dose is at 16 weeks or later.'),
+        ('dhpp_juvenile', 'DHPP - 6-12 month booster', 183, '6-12 months', None, ''),
+        ('rabies_1', 'Rabies - first dose', 84, '12-16 weeks', None, 'Follow local law and vaccine label.'),
+        ('dhpp_adult', 'DHPP - adult booster', 365, '6-12 months, then every 3 years', 1095, 'Confirm the adult interval with a veterinarian.'),
+        ('rabies_adult', 'Rabies - booster', 365, '1 year, then every 1-3 years', 365, 'Default reminder is 1 year; confirm local law and vaccine label.'),
+    ],
+    'cat': [
+        ('fvrcp_1', 'FVRCP - first dose', 42, '6-8 weeks', None, ''),
+        ('fvrcp_2', 'FVRCP - booster', 70, '10-12 weeks', None, ''),
+        ('fvrcp_3', 'FVRCP - final kitten booster', 112, '14-16 weeks', None, 'Final kitten dose is at 16 weeks or later.'),
+        ('fvrcp_juvenile', 'FVRCP - 6-12 month booster', 183, '6-12 months', None, ''),
+        ('rabies_1', 'Rabies - first dose', 84, '12-16 weeks', None, 'Follow local law and vaccine label.'),
+        ('fvrcp_adult', 'FVRCP - adult booster', 365, '6-12 months, then every 3 years', 1095, 'Confirm the adult interval with a veterinarian.'),
+        ('rabies_adult', 'Rabies - booster', 365, '1 year, then every 1-3 years', 365, 'Default reminder is 1 year; confirm local law and vaccine label.'),
+    ],
+    'rabbit': [
+        ('rhdv2_1', 'RHDV2 - first dose', 35, '5-10 weeks; product-dependent', None, 'Veterinarian must confirm product and timing.'),
+        ('rhdv2_booster', 'RHDV2 - annual booster', 365, 'Yearly', 365, 'Confirm product instructions with a veterinarian.'),
+        ('myxomatosis_1', 'Myxomatosis - first dose', 42, 'From about 6 weeks, where available', None, 'Only where the vaccine is available and advised.'),
+        ('myxomatosis_booster', 'Myxomatosis - booster', 183, 'Every 6-12 months', 183, 'Confirm interval and availability with a veterinarian.'),
+    ],
+    'ferret': [
+        ('distemper_1', 'Canine distemper - first dose', 42, '6-8 weeks', None, 'Ferret vaccine product and local guidance apply.'),
+        ('distemper_2', 'Canine distemper - booster 2', 63, 'Every 2-4 weeks until about 14 weeks', None, ''),
+        ('distemper_3', 'Canine distemper - booster 3', 84, 'Every 2-4 weeks until about 14 weeks', None, ''),
+        ('distemper_4', 'Canine distemper - final series dose', 98, 'Until about 14 weeks', None, ''),
+        ('rabies_1', 'Rabies - first dose', 84, '12 weeks', None, 'Follow local law and vaccine label.'),
+        ('distemper_adult', 'Canine distemper - annual booster', 365, 'Yearly', 365, 'Confirm the interval with a veterinarian.'),
+        ('rabies_adult', 'Rabies - annual booster', 365, 'Yearly', 365, 'Follow local law and vaccine label.'),
+    ],
+    'goat': [
+        ('cdt_1', 'CD&T - first dose', 28, '4-8 weeks', None, ''),
+        ('cdt_2', 'CD&T - booster', 56, '4 weeks after first dose', None, ''),
+        ('cdt_adult', 'CD&T - annual booster', 365, 'Yearly; time around pregnancy as advised', 365, 'Veterinarian to confirm timing.'),
+        ('ppr', 'PPR - veterinarian-directed', None, 'As needed by region', None, 'Regional veterinary guidance required.'),
+        ('fmd', 'FMD - veterinarian-directed', None, 'As needed by region', None, 'Regional veterinary guidance required.'),
+    ],
+    'sheep': [
+        ('cdt_1', 'CD&T - first dose', 28, '4-8 weeks', None, ''),
+        ('cdt_2', 'CD&T - booster', 56, '4 weeks after first dose', None, ''),
+        ('cdt_adult', 'CD&T - annual booster', 365, 'Yearly; time around pregnancy as advised', 365, 'Veterinarian to confirm timing.'),
+        ('ppr', 'PPR - veterinarian-directed', None, 'As needed by region', None, 'Regional veterinary guidance required.'),
+        ('fmd', 'FMD - veterinarian-directed', None, 'As needed by region', None, 'Regional veterinary guidance required.'),
+    ],
+    'cow': [
+        ('clostridial_1', 'Clostridial - first dose', 60, '2-4 months', None, ''),
+        ('clostridial_2', 'Clostridial - second dose', 88, '4 weeks after first dose', None, ''),
+        ('fmd', 'FMD - first dose / booster', 90, '3-6 months, then every 6 months where advised', 180, 'Regional veterinary program required.'),
+        ('brucellosis', 'Brucellosis - female calves only', 120, '4-8 months, where used', None, 'Only for eligible animals under local veterinary rules.'),
+        ('hs', 'Hemorrhagic septicemia (HS)', 365, 'Yearly, timing per local veterinary advice', 365, ''),
+    ],
+    'pig': [
+        ('erysipelas_1', 'Erysipelas - first dose', 14, '2-4 weeks', None, ''),
+        ('erysipelas_2', 'Erysipelas - booster', 28, 'As directed for product', None, ''),
+        ('classical_swine_fever', 'Classical swine fever', 42, '6-8 weeks, where permitted', None, 'Only where permitted by local authorities.'),
+        ('fmd', 'FMD', 42, '6-8 weeks in endemic areas', None, 'Regional veterinary program required.'),
+    ],
+    'horse': [
+        ('tetanus_1', 'Tetanus - first dose', 120, '4-6 months', None, ''),
+        ('influenza_1', 'Influenza - first dose', 120, '4-6 months', None, ''),
+        ('tetanus_adult', 'Tetanus - booster', 365, 'Yearly', 365, 'Confirm ongoing interval with veterinarian.'),
+        ('influenza_adult', 'Influenza - booster', 365, 'Yearly', 365, 'Confirm ongoing interval with veterinarian.'),
+    ],
+    'donkey': [
+        ('tetanus_1', 'Tetanus - first dose', 120, '4-6 months', None, ''),
+        ('influenza_1', 'Influenza - first dose', 120, '4-6 months', None, ''),
+        ('tetanus_adult', 'Tetanus - booster', 365, 'Yearly', 365, 'Confirm ongoing interval with veterinarian.'),
+        ('influenza_adult', 'Influenza - booster', 365, 'Yearly', 365, 'Confirm ongoing interval with veterinarian.'),
+    ],
+    'chicken': [
+        ('marek', 'Marek disease', 0, 'Day 1', None, 'Typically administered at hatchery.'),
+        ('newcastle', 'Newcastle disease', 7, '1-2 weeks', None, 'Local flock program applies.'),
+        ('infectious_bronchitis', 'Infectious bronchitis', 7, '1-2 weeks', None, 'Local flock program applies.'),
+        ('gumboro', 'Gumboro (IBD)', 14, '2-3 weeks', None, 'Local flock program applies.'),
+        ('fowl_pox', 'Fowl pox', 42, '6-8 weeks', None, 'Local flock program applies.'),
+        ('fowl_cholera', 'Fowl cholera', 56, '8-12 weeks', None, 'Local flock program applies.'),
+    ],
+    'duck': [
+        ('newcastle', 'Newcastle disease', 7, '1-2 weeks', None, 'Species and local flock program apply.'),
+        ('infectious_bronchitis', 'Infectious bronchitis', 7, '1-2 weeks', None, 'Species and local flock program apply.'),
+        ('gumboro', 'Gumboro (IBD)', 14, '2-3 weeks', None, 'Species and local flock program apply.'),
+        ('fowl_pox', 'Fowl pox', 42, '6-8 weeks', None, 'Species and local flock program apply.'),
+        ('fowl_cholera', 'Fowl cholera', 56, '8-12 weeks', None, 'Species and local flock program apply.'),
+    ],
+    'poultry': [
+        ('marek', 'Marek disease', 0, 'Day 1 for chicks', None, 'Only for susceptible poultry and where indicated.'),
+        ('newcastle', 'Newcastle disease', 7, '1-2 weeks', None, 'Species and local flock program apply.'),
+        ('infectious_bronchitis', 'Infectious bronchitis', 7, '1-2 weeks', None, 'Species and local flock program apply.'),
+        ('gumboro', 'Gumboro (IBD)', 14, '2-3 weeks', None, 'Species and local flock program apply.'),
+        ('fowl_pox', 'Fowl pox', 42, '6-8 weeks', None, 'Species and local flock program apply.'),
+        ('fowl_cholera', 'Fowl cholera', 56, '8-12 weeks', None, 'Species and local flock program apply.'),
+    ],
+}
+
+
+def require_clinic_role():
+    if current_user.role.lower() not in CLINIC_ROLES:
+        abort(403)
+
+
+def vaccine_schedule_for_pet(pet):
+    species_key = pet.species.strip().lower()
+    rules = VACCINE_SCHEDULES.get(species_key, [])
+    if not rules:
+        note = {
+            'bird': 'Most pet birds do not need routine vaccines. Polyomavirus or pigeon vaccines require an avian veterinarian.',
+            'monkey': 'No monkey-specific vaccines are available. Any off-label plan requires a specialist and legal review.',
+            'other': 'No automatic schedule is configured for this animal. Ask its veterinarian to set a plan.',
+        }.get(species_key, 'No automatic schedule is configured for this animal. Ask its veterinarian to set a plan.')
+        return [], note
+
+    registered_on = (
+        pet.age_recorded_on
+        or (pet.created_at.date() if pet.created_at else date.today())
+    )
+    estimated_birth_date = registered_on - timedelta(days=pet.age_months * 30)
+    if species_key == 'cow' and pet.planner_profile and pet.planner_profile.sex == 'Male':
+        rules = [rule for rule in rules if rule[0] != 'brucellosis']
+
+    records = (
+        VaccinationRecord.query
+        .filter_by(pet_id=pet.id)
+        .order_by(VaccinationRecord.administered_on.desc(), VaccinationRecord.id.desc())
+        .all()
+    )
+    latest_records = {}
+    for record in records:
+        latest_records.setdefault(record.vaccine_code, record)
+
+    schedule = []
+    for code, name, due_age_days, due_age_label, repeat_days, note in rules:
+        record = latest_records.get(code)
+        scheduled_on = None
+        if record:
+            if record.next_due_on:
+                scheduled_on = record.next_due_on
+            elif repeat_days:
+                scheduled_on = record.administered_on + timedelta(days=repeat_days)
+        elif due_age_days is not None:
+            scheduled_on = estimated_birth_date + timedelta(days=due_age_days)
+
+        if record:
+            status, status_class = 'Done', 'status-complete'
+        elif scheduled_on is None:
+            status, status_class = 'Vet review', 'status-review'
+        elif scheduled_on <= date.today():
+            status, status_class = 'Due', 'status-due'
+        else:
+            status, status_class = 'Upcoming', 'status-upcoming'
+        if scheduled_on is None:
+            next_status = None
+        elif scheduled_on <= date.today():
+            next_status = 'Due'
+        else:
+            next_status = 'Upcoming'
+
+        schedule.append({
+            'code': code,
+            'name': name,
+            'due_age': due_age_label,
+            'scheduled_on': scheduled_on,
+            'status': status,
+            'status_class': status_class,
+            'next_status': next_status,
+            'record': record,
+            'repeat_days': repeat_days,
+            'note': note,
+        })
+
+    return schedule, None
+
 
 @app.route('/')
 def index():
@@ -30,12 +222,627 @@ def index():
 def dashboard():
     return render_template('dashboard.html')
 
+
+def get_planner_csrf_token():
+    csrf_token = session.get('planner_csrf_token')
+    if not csrf_token:
+        csrf_token = secrets.token_urlsafe(32)
+        session['planner_csrf_token'] = csrf_token
+    return csrf_token
+
+
+def migrate_database_schema():
+    inspector = inspect(db.engine)
+    if 'pet' not in inspector.get_table_names():
+        return
+    pet_columns = {column['name'] for column in inspector.get_columns('pet')}
+    if 'owner_id' not in pet_columns:
+        db.session.execute(text(
+            'ALTER TABLE pet ADD COLUMN owner_id INTEGER REFERENCES user(id)'
+        ))
+        db.session.execute(text(
+            """
+            CREATE INDEX IF NOT EXISTS ix_pet_owner_id ON pet(owner_id)
+            """
+        ))
+    pet_columns = {column['name'] for column in inspect(db.engine).get_columns('pet')}
+    if 'age_recorded_on' not in pet_columns:
+        db.session.execute(text('ALTER TABLE pet ADD COLUMN age_recorded_on DATE'))
+        db.session.execute(text(
+            """
+            UPDATE pet
+            SET age_recorded_on = date(created_at)
+            WHERE age_recorded_on IS NULL
+            """
+        ))
+        db.session.execute(text(
+            """
+            UPDATE pet
+            SET owner_id = (
+                SELECT user.id
+                FROM user
+                WHERE lower(user.role) = 'pet owner'
+                  AND lower(trim(user.name)) = lower(trim(pet.owner_name))
+                  AND trim(coalesce(user.phone, '')) = trim(pet.owner_phone)
+                ORDER BY user.id
+                LIMIT 1
+            )
+            WHERE owner_id IS NULL
+            """
+        ))
+
+    record_columns = {column['name'] for column in inspect(db.engine).get_columns('vaccination_record')}
+    if 'next_due_on' not in record_columns:
+        db.session.execute(text(
+            'ALTER TABLE vaccination_record ADD COLUMN next_due_on DATE'
+        ))
+    db.session.commit()
+
+
+@app.cli.command('init-db')
+def init_db_command():
+    """Create missing tables and safely add planner columns to an existing database."""
+    with app.app_context():
+        db.create_all()
+        migrate_database_schema()
+    print('Database tables and planner schema are ready.')
+
+
+@app.cli.command('create-clinic-user')
+@click.option('--role', type=click.Choice(['Admin', 'Doctor', 'Staff'], case_sensitive=False), required=True)
+@click.option('--username', prompt=True)
+@click.option('--name', prompt=True)
+def create_clinic_user_command(role, username, name):
+    """Create a clinic account; public sign-up is restricted to Pet Owners."""
+    with app.app_context():
+        if User.query.filter_by(username=username).first():
+            raise click.ClickException('That username is already registered.')
+        password = click.prompt('Password', hide_input=True, confirmation_prompt=True)
+        if len(password) < 8:
+            raise click.ClickException('Password must contain at least 8 characters.')
+        user = User(
+            name=name.strip(),
+            username=username.strip(),
+            password=generate_password_hash(password),
+            role=role.title(),
+        )
+        db.session.add(user)
+        db.session.commit()
+        click.echo(f'{user.role} account created with user ID {user.id}.')
+
+
+@app.route('/pets/new', methods=['GET', 'POST'])
+@login_required
+def register_pet():
+    require_clinic_role()
+
+    if request.method == 'POST':
+        validate_planner_csrf()
+        name = request.form.get('name', '').strip()
+        species = request.form.get('species', '').strip()
+        breed = request.form.get('breed', '').strip()
+        owner_mode = request.form.get('owner_mode', 'existing')
+        owner_id_value = request.form.get('owner_id', '').strip()
+        raw_age = request.form.get('age_months', '').strip()
+        owner_name = request.form.get('owner_name', '').strip()
+        owner_username = request.form.get('owner_username', '').strip()
+        owner_phone = request.form.get('owner_phone', '').strip()
+        owner_password = request.form.get('owner_password', '')
+        owner_password_confirm = request.form.get('owner_password_confirm', '')
+
+        errors = []
+        if not name or len(name) > 100:
+            errors.append('Enter a pet name of 1-100 characters.')
+        if species not in PET_SPECIES:
+            errors.append('Choose a supported animal species.')
+        if len(breed) > 100:
+            errors.append('Breed must be 100 characters or fewer.')
+        owner = None
+        if owner_mode == 'existing':
+            try:
+                owner_id = int(owner_id_value)
+                owner = User.query.filter_by(id=owner_id).first()
+                if owner is None or owner.role.lower() != 'pet owner':
+                    errors.append('Choose a valid Pet Owner ID.')
+            except ValueError:
+                errors.append('Enter a valid Pet Owner ID.')
+        elif owner_mode == 'new':
+            if not owner_name or len(owner_name) > 100:
+                errors.append('Enter the pet owner name (1-100 characters).')
+            if not owner_username or len(owner_username) > 50:
+                errors.append('Enter a username of 1-50 characters for the pet owner.')
+            elif User.query.filter_by(username=owner_username).first():
+                errors.append('That username is already registered.')
+            if len(owner_phone) > 15:
+                errors.append('The pet owner phone number must be 15 characters or fewer.')
+            if len(owner_password) < 8:
+                errors.append('The pet owner password must contain at least 8 characters.')
+            if owner_password != owner_password_confirm:
+                errors.append('The pet owner passwords do not match.')
+        else:
+            errors.append('Choose whether to use an existing owner or create a new one.')
+
+        try:
+            age_months = int(raw_age)
+            if age_months < 0 or age_months > 600:
+                errors.append('Age must be between 0 and 600 months.')
+        except ValueError:
+            age_months = None
+            errors.append('Enter the pet age as a whole number of months.')
+
+        if errors:
+            for error in errors:
+                flash(error, 'danger')
+            return render_template(
+                'pet_registration.html',
+                csrf_token=get_planner_csrf_token(),
+                values=request.form,
+                owners=User.query.filter(
+                    db.func.lower(User.role) == 'pet owner'
+                ).order_by(User.name).all(),
+                species_options=PET_SPECIES,
+            ), 400
+
+        if owner_mode == 'new':
+            owner = User(
+                name=owner_name,
+                username=owner_username,
+                phone=owner_phone or None,
+                password=generate_password_hash(owner_password),
+                role='Pet Owner',
+            )
+            db.session.add(owner)
+            db.session.flush()
+
+        pet = Pet(
+            owner_id=owner.id,
+            age_recorded_on=date.today(),
+            name=name,
+            species=species,
+            breed=breed or None,
+            age_months=age_months,
+            owner_name=owner.name,
+            owner_phone=owner.phone or '',
+        )
+        db.session.add(pet)
+        db.session.commit()
+        if owner_mode == 'new':
+            flash(
+                f'{pet.name} was registered and Pet Owner account #{owner.id} was created.',
+                'success',
+            )
+        else:
+            flash(f'{pet.name} was added to the pet records.', 'success')
+        return redirect(url_for('planner', pet_id=pet.id))
+
+    return render_template(
+        'pet_registration.html',
+        csrf_token=get_planner_csrf_token(),
+        values={},
+        owners=User.query.filter(
+            db.func.lower(User.role) == 'pet owner'
+        ).order_by(User.name).all(),
+        species_options=PET_SPECIES,
+    )
+
+
+@app.route('/pets')
+@login_required
+def pet_list():
+    require_clinic_role()
+    owner_query = request.args.get('owner_query', '').strip()
+    owner_id_value = request.args.get('owner_id', '').strip()
+    owner = None
+    pets = []
+    search_error = None
+    owners = search_pet_owners(owner_query)
+
+    if owner_id_value:
+        if not owner_id_value.isdecimal():
+            search_error = 'Enter a numeric Owner ID.'
+        else:
+            owner = User.query.filter_by(id=int(owner_id_value)).first()
+            if owner is None or owner.role.lower() != 'pet owner':
+                search_error = 'No pet owner was found for that ID.'
+            else:
+                pets = Pet.query.filter_by(owner_id=owner.id).order_by(Pet.name).all()
+                if owner_query and owner not in owners:
+                    owners.append(owner)
+    elif owner_query:
+        if not owners:
+            search_error = 'No pet owner matched that ID or name.'
+        elif owner_query.isdecimal():
+            owner = owners[0]
+            pets = Pet.query.filter_by(owner_id=owner.id).order_by(Pet.name).all()
+
+    return render_template(
+        'pet_list.html',
+        owner_query=owner_query,
+        owner_id_value=owner_id_value,
+        owner=owner,
+        pets=pets,
+        owners=owners,
+        search_error=search_error,
+    )
+
+
+def search_pet_owners(query=''):
+    owner_query = User.query.filter(
+        db.func.lower(User.role) == 'pet owner'
+    )
+    if query:
+        if query.isdecimal():
+            owner_query = owner_query.filter_by(id=int(query))
+        else:
+            owner_query = owner_query.filter(User.name.ilike(f'%{query}%'))
+    return owner_query.order_by(User.name, User.id).all()
+
+
+@app.route('/pets/<int:pet_id>/edit', methods=['GET', 'POST'])
+@login_required
+def edit_pet(pet_id):
+    require_clinic_role()
+    pet = Pet.query.filter_by(id=pet_id).first_or_404()
+    owners = User.query.filter(
+        db.func.lower(User.role) == 'pet owner'
+    ).order_by(User.name).all()
+
+    if request.method == 'POST':
+        validate_planner_csrf()
+        name = request.form.get('name', '').strip()
+        species = request.form.get('species', '').strip()
+        breed = request.form.get('breed', '').strip()
+        owner_id_value = request.form.get('owner_id', '').strip()
+        raw_age = request.form.get('age_months', '').strip()
+        errors = []
+
+        if not name or len(name) > 100:
+            errors.append('Enter a pet name of 1-100 characters.')
+        if species not in PET_SPECIES:
+            errors.append('Choose a supported animal species.')
+        if len(breed) > 100:
+            errors.append('Breed must be 100 characters or fewer.')
+        try:
+            owner = User.query.filter_by(id=int(owner_id_value)).first()
+            if owner is None or owner.role.lower() != 'pet owner':
+                errors.append('Choose a valid Pet Owner ID.')
+        except ValueError:
+            owner = None
+            errors.append('Enter a valid Pet Owner ID.')
+        try:
+            age_months = int(raw_age)
+            if age_months < 0 or age_months > 600:
+                errors.append('Age must be between 0 and 600 months.')
+        except ValueError:
+            age_months = None
+            errors.append('Enter the pet age as a whole number of months.')
+
+        if errors:
+            for error in errors:
+                flash(error, 'danger')
+            return render_template(
+                'pet_edit.html',
+                pet=pet,
+                owners=owners,
+                species_options=PET_SPECIES,
+                csrf_token=get_planner_csrf_token(),
+                values=request.form,
+            ), 400
+
+        pet.name = name
+        pet.species = species
+        pet.breed = breed or None
+        pet.age_months = age_months
+        pet.age_recorded_on = date.today()
+        pet.owner_id = owner.id
+        pet.owner_name = owner.name
+        pet.owner_phone = owner.phone or ''
+        db.session.commit()
+        flash(f'{pet.name} details were updated.', 'success')
+        return redirect(url_for('pet_list', owner_id=owner.id))
+
+    return render_template(
+        'pet_edit.html',
+        pet=pet,
+        owners=owners,
+        species_options=PET_SPECIES,
+        csrf_token=get_planner_csrf_token(),
+        values={},
+    )
+
+
 @app.route('/planner')
 @login_required
 def planner():
-    return render_template('vaccine_planner.html')
+    if current_user.role.lower() not in CLINIC_ROLES | {'pet owner'}:
+        abort(403)
+    requested_pet_id = request.args.get('pet_id')
+    if requested_pet_id and not requested_pet_id.isdecimal():
+        abort(400, description='Invalid pet selection.')
+
+    owner_query = request.args.get('owner_query', '').strip()
+    owner_id_value = request.args.get('owner_id', '').strip()
+    owner_id = None
+    owner_search_error = None
+    owners = []
+    if current_user.role.lower() == 'pet owner':
+        owner_id = current_user.id
+        owner_id_value = str(current_user.id)
+    elif owner_id_value:
+        if not owner_id_value.isdecimal():
+            abort(400, description='Invalid Owner ID.')
+        owner_id = int(owner_id_value)
+        owner = User.query.filter_by(id=owner_id).first()
+        if owner is None or owner.role.lower() != 'pet owner':
+            owner_id = -1
+            owner_search_error = 'No Pet Owner account was found with that Owner ID.'
+        else:
+            owners = [owner]
+            if owner_query:
+                owners = search_pet_owners(owner_query)
+                if owner not in owners:
+                    owners.append(owner)
+    elif owner_query:
+        owners = search_pet_owners(owner_query)
+        if not owners:
+            owner_search_error = 'No Pet Owner account matched that ID or name.'
+        elif owner_query.isdecimal():
+            owner = owners[0]
+            owner_id = owner.id
+            owner_id_value = str(owner.id)
+    elif requested_pet_id:
+        requested_pet = Pet.query.filter_by(id=int(requested_pet_id)).first()
+        if requested_pet is None:
+            abort(404)
+        owner_id = requested_pet.owner_id
+        owner_id_value = str(owner_id or '')
+        if owner_id:
+            owner = db.session.get(User, owner_id)
+            owners = [owner] if owner and owner.role.lower() == 'pet owner' else []
+    elif current_user.role.lower() in CLINIC_ROLES:
+        owners = search_pet_owners()
+
+    pets = (
+        get_planner_pets_query(owner_id=owner_id).order_by(Pet.name).all()
+        if owner_id is not None
+        else []
+    )
+    selected_pet = None
+    if pets:
+        if requested_pet_id:
+            selected_pet = next(
+                (pet for pet in pets if pet.id == int(requested_pet_id)),
+                None,
+            )
+            if selected_pet is None:
+                abort(404)
+        else:
+            selected_pet = pets[0]
+
+    profile = selected_pet.planner_profile if selected_pet else None
+    vaccine_schedule, schedule_note = (
+        vaccine_schedule_for_pet(selected_pet) if selected_pet else ([], None)
+    )
+    upcoming_vaccines = [
+        item for item in vaccine_schedule
+        if item['scheduled_on'] and (not item['record'] or item['repeat_days'])
+    ]
+    upcoming_vaccines.sort(key=lambda item: item['scheduled_on'])
+    next_vaccine = upcoming_vaccines[0] if upcoming_vaccines else None
+    reminders = [
+        item for item in upcoming_vaccines
+        if item['scheduled_on'] <= date.today() + timedelta(days=7)
+    ]
+
+    age_months = selected_pet.age_months if selected_pet else None
+    species = selected_pet.species.strip().lower() if selected_pet else ''
+    food_species = (
+        'dog' if species in {'dog', 'dogs', 'canine'}
+        else 'cat' if species in {'cat', 'cats', 'feline'}
+        else 'pet'
+    )
+    if species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'} and age_months is not None and age_months <= 3:
+        life_stage = 'Puppy / Kitten'
+        stage_index = 0
+        daily_meals = '3 Meals / Day'
+        food_type = f'Age-appropriate {food_species} growth food'
+    elif species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'} and age_months is not None and age_months < 12:
+        life_stage = 'Growing Stage'
+        stage_index = 1
+        daily_meals = '3 Meals / Day'
+        food_type = f'Age-appropriate {food_species} growth food'
+    elif species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'}:
+        life_stage = 'Adult Stage'
+        stage_index = 2
+        daily_meals = '2 Meals / Day'
+        food_type = f'Age-appropriate adult {food_species} food'
+    elif age_months is not None and age_months <= 3:
+        life_stage = 'Young animal'
+        stage_index = 0
+        daily_meals = 'Follow species-specific feeding guidance'
+        food_type = f'{food_species.title()}-appropriate feed'
+    elif age_months is not None and age_months < 12:
+        life_stage = 'Growing animal'
+        stage_index = 1
+        daily_meals = 'Follow species-specific feeding guidance'
+        food_type = f'{food_species.title()}-appropriate feed'
+    else:
+        life_stage = 'Adult animal'
+        stage_index = 2
+        daily_meals = 'Follow species-specific feeding guidance'
+        food_type = f'{food_species.title()}-appropriate feed'
+    stage_descriptions = (
+        ['Puppy / Kitten', 'Growing Stage', 'Adult Stage']
+        if species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'}
+        else ['Young animal', 'Growing animal', 'Adult animal']
+    )
+
+    next_visit_text = 'Not recorded'
+    if profile and profile.next_vet_visit:
+        days_until_visit = (profile.next_vet_visit - date.today()).days
+        visit_date = profile.next_vet_visit.strftime('%b %d')
+        if days_until_visit > 0:
+            next_visit_text = f'{visit_date} (in {days_until_visit} days)'
+        elif days_until_visit == 0:
+            next_visit_text = f'{visit_date} (today)'
+        else:
+            next_visit_text = f'{visit_date} ({abs(days_until_visit)} days ago)'
+
+    return render_template(
+        'vaccine_planner.html',
+            pets=pets,
+            owners=owners,
+            owner_query=owner_query,
+        owner_id_value=owner_id_value,
+        owner_search_error=owner_search_error,
+        pet=selected_pet,
+        profile=profile,
+        can_edit_planner=current_user.role.lower() in CLINIC_ROLES,
+        current_owner_id=current_user.id if current_user.role.lower() == 'pet owner' else None,
+        vaccine_schedule=vaccine_schedule,
+        schedule_note=schedule_note,
+        next_vaccine=next_vaccine,
+        reminders=reminders,
+        life_stage=life_stage if selected_pet else None,
+        stage_index=stage_index if selected_pet else None,
+        stage_descriptions=stage_descriptions if selected_pet else None,
+        daily_meals=daily_meals if selected_pet else None,
+        food_type=food_type if selected_pet else None,
+        next_visit_text=next_visit_text,
+        csrf_token=get_planner_csrf_token(),
+        today=date.today().isoformat(),
+        min_next_due=(date.today() + timedelta(days=1)).isoformat(),
+    )
+
+
+def get_planner_pet_or_404(pet_id):
+    pet_query = get_planner_pets_query().filter_by(id=pet_id)
+    pet = pet_query.first()
+    if pet is None:
+        abort(404)
+    return pet
+
+
+def get_planner_pets_query(owner_id=None):
+    pet_query = Pet.query
+    if current_user.role.lower() == 'pet owner':
+        owner_id = current_user.id
+    if owner_id is not None:
+        pet_query = pet_query.filter_by(owner_id=owner_id)
+    return pet_query
+
+
+def validate_planner_csrf():
+    expected_token = session.get('planner_csrf_token', '')
+    submitted_token = request.form.get('csrf_token', '')
+    if not expected_token or not hmac.compare_digest(expected_token, submitted_token):
+        abort(400, description='Invalid planner form token.')
+
+
+@app.route('/planner/pets/<int:pet_id>/profile', methods=['POST'])
+@login_required
+def update_planner_profile(pet_id):
+    require_clinic_role()
+    validate_planner_csrf()
+    pet = get_planner_pet_or_404(pet_id)
+    sex = request.form.get('sex', '').strip()
+    if sex not in {'', 'Male', 'Female', 'Unknown'}:
+        abort(400, description='Invalid sex value.')
+
+    profile = PetPlannerProfile.query.filter_by(pet_id=pet.id).first()
+    if profile is None:
+        profile = PetPlannerProfile(pet_id=pet.id)
+        db.session.add(profile)
+
+    profile.sex = sex or None
+    for field, column in (
+        ('weight_kg', 'weight_kg'),
+        ('temperature_c', 'temperature_c'),
+    ):
+        raw_value = request.form.get(field, '').strip()
+        if not raw_value:
+            setattr(profile, column, None)
+            continue
+        try:
+            value = float(raw_value)
+        except ValueError:
+            flash('Weight and temperature must be valid numbers.', 'danger')
+            return redirect(url_for('planner', pet_id=pet.id))
+        if not math.isfinite(value) or value <= 0:
+            flash('Weight and temperature must be greater than zero.', 'danger')
+            return redirect(url_for('planner', pet_id=pet.id))
+        setattr(profile, column, value)
+
+    raw_visit = request.form.get('next_vet_visit', '').strip()
+    if raw_visit:
+        try:
+            profile.next_vet_visit = date.fromisoformat(raw_visit)
+        except ValueError:
+            flash('Enter a valid next visit date.', 'danger')
+            return redirect(url_for('planner', pet_id=pet.id))
+    else:
+        profile.next_vet_visit = None
+
+    db.session.commit()
+    flash('Pet planner profile saved.', 'success')
+    return redirect(url_for('planner', pet_id=pet.id))
+
+
+@app.route('/planner/pets/<int:pet_id>/vaccinations', methods=['POST'])
+@login_required
+def record_vaccination(pet_id):
+    require_clinic_role()
+    validate_planner_csrf()
+    pet = get_planner_pet_or_404(pet_id)
+    vaccine_code = request.form.get('vaccine_code', '')
+    allowed_codes = {
+        rule[0] for rule in VACCINE_SCHEDULES.get(pet.species.strip().lower(), [])
+    }
+    if vaccine_code not in allowed_codes:
+        abort(400, description='Invalid vaccine schedule item for this animal.')
+
+    raw_date = request.form.get('administered_on', '')
+    try:
+        administered_on = date.fromisoformat(raw_date)
+    except ValueError:
+        flash('Enter a valid vaccination date.', 'danger')
+        return redirect(url_for('planner', pet_id=pet.id))
+    if administered_on > date.today():
+        flash('Vaccination date cannot be in the future.', 'danger')
+        return redirect(url_for('planner', pet_id=pet.id))
+
+    raw_next_due = request.form.get('next_due_on', '').strip()
+    try:
+        next_due_on = date.fromisoformat(raw_next_due) if raw_next_due else None
+    except ValueError:
+        flash('Enter a valid next vaccine date.', 'danger')
+        return redirect(url_for('planner', pet_id=pet.id))
+    if next_due_on and next_due_on <= administered_on:
+        flash('The next vaccine date must be after the administered date.', 'danger')
+        return redirect(url_for('planner', pet_id=pet.id))
+
+    duplicate = VaccinationRecord.query.filter_by(
+        pet_id=pet.id,
+        vaccine_code=vaccine_code,
+        administered_on=administered_on,
+    ).first()
+    if duplicate is None:
+        db.session.add(VaccinationRecord(
+            pet_id=pet.id,
+            vaccine_code=vaccine_code,
+            administered_on=administered_on,
+            next_due_on=next_due_on,
+            recorded_by_user_id=current_user.id,
+        ))
+        db.session.commit()
+        flash('Vaccination record saved.', 'success')
+    else:
+        flash('That vaccination is already recorded for this date.', 'info')
+
+    return redirect(url_for('planner', pet_id=pet.id))
 
 if __name__ == '__main__':
     with app.app_context():
         db.create_all()
+        migrate_database_schema()
     app.run(debug=True)
