@@ -179,7 +179,7 @@ a.nav-link:focus-visible,
 
 .planner-panels {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 16px;
 }
@@ -231,6 +231,9 @@ a.nav-link:focus-visible,
     white-space: nowrap;
 }
 
+.vaccine-card .vaccine-table td:nth-child(2),
+.vaccine-card .status + .record-date { white-space: normal; }
+
 .vaccine-table th {
     background: #f7f9fc;
     color: #52627d;
@@ -264,7 +267,11 @@ a.nav-link:focus-visible,
     font-size: 9px;
 }
 
-.meal-list { margin: 0; }
+.meal-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    margin: 0;
+}
 
 .meal-item {
     display: flex;
@@ -426,6 +433,8 @@ a.nav-link:focus-visible,
     white-space: nowrap;
 }
 
+.report-actions { display: flex; justify-content: flex-end; }
+.report-button { padding: 9px 14px; font-size: 11px; text-decoration: none; }
 .small-button:hover { background: #315fd5; }
 .small-button:focus-visible { outline: 2px solid #93b4f5; outline-offset: 2px; }
 
@@ -682,6 +691,10 @@ a.nav-link:focus-visible,
 .submit-button { background: var(--planner-blue); color: #fff; }
 .submit-button:hover { background: #315fd5; }
 
+@media (max-width: 1150px) {
+    .record-form { flex-wrap: wrap; }
+}
+
 @media (max-width: 900px) {
     .planner-sidebar {
         min-height: 0;
@@ -709,7 +722,6 @@ a.nav-link:focus-visible,
     .sidebar-nav .nav-link { flex: 0 0 auto; padding: 0 10px; }
     .logout-link { width: max-content; margin: 8px 0 0 auto; }
     .planner-main { padding: 14px; }
-    .planner-panels { grid-template-columns: 1fr; }
     .pet-summary { gap: 16px; padding: 16px; }
     .pet-metrics div { min-width: 0; padding: 0 9px; }
     .pet-metrics dt { font-size: 7px; }

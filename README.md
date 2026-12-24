@@ -20,4 +20,6 @@ Only clinic staff, doctors, and admins can register pets or open `/pets` to view
 
 The planner shows the age-based schedules supplied for dogs, cats, rabbits, ferrets, farm animals, and poultry. Calculated due dates are estimates from the age in months at registration (30 days per month). Clinic staff can mark vaccine doses done and enter a next due date for repeat doses. In-app reminders show overdue vaccines and vaccines due within seven days when the planner is opened; email, SMS, and background notifications are not configured. Vaccine timing varies by location, product, animal, and clinical history: a veterinarian must confirm schedules, and local veterinary rules take precedence. Birds, monkeys, and unlisted animals display a veterinarian-review notice rather than an invented routine schedule. The meal panel gives general guidance and does not calculate clinical food portions.
 
+**Download report (PDF)** on the planner saves the selected pet's details, vaccine schedule, vaccinations given, and meal plan. Pet owners can download reports for their own pets only. The report code is in `planner_report.py`; its bundled font supports English and Sinhala names.
+
 The planner stores pet profile data in `PetPlannerProfile` and administered doses in `VaccinationRecord`; it does not delete existing pet records when adding the owner-ID fields.

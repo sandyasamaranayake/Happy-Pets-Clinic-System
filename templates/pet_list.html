@@ -78,7 +78,7 @@
                                 <tr>
                                     <td>{{ pet.name }}</td>
                                     <td>{{ pet.species }}{% if pet.breed %} · {{ pet.breed }}{% endif %}</td>
-                                    <td>{{ pet.age_months }} months</td>
+                                    <td>{{ current_age_months(pet) }} months</td>
                                     <td>#{{ pet.owner_id }}</td>
                                     <td>
                                         <div class="pet-list-actions">

@@ -126,7 +126,7 @@
                             </div>
                             <p>
                                 {{ pet.species }} <span aria-hidden="true">•</span>
-                                {{ pet.age_months }} Months
+                                {{ meal_plan.age_months }} Months
                                 {% if pet.breed %}<span aria-hidden="true">•</span> {{ pet.breed }}{% endif %}
                                 {% if profile and profile.sex and profile.sex != 'Unknown' %}<span aria-hidden="true">•</span> {{ profile.sex }}{% endif %}
                             </p>
@@ -138,6 +138,12 @@
                         <div><dt>Next Vet Visit</dt><dd class="next-visit">{{ next_visit_text }}</dd></div>
                     </dl>
                 </section>
+
+                <div class="report-actions">
+                    <a class="small-button report-button" href="{{ url_for('download_planner_report', pet_id=pet.id) }}">
+                        <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Download report (PDF)
+                    </a>
+                </div>
 
                 {% if can_edit_planner %}
                     <details class="profile-editor">
@@ -258,19 +264,19 @@
                         <dl class="meal-list">
                             <div class="meal-item">
                                 <span class="meal-icon"><i class="fa-solid fa-glass-water" aria-hidden="true"></i></span>
-                                <div><dt>Daily Meals</dt><dd>{{ daily_meals }}</dd></div>
+                                <div><dt>Daily Meals</dt><dd>{{ meal_plan.daily_meals }}</dd></div>
                             </div>
                             <div class="meal-item">
                                 <span class="meal-icon"><i class="fa-solid fa-drumstick-bite" aria-hidden="true"></i></span>
-                                <div><dt>Food Type</dt><dd>{{ food_type }}</dd></div>
+                                <div><dt>Food Type</dt><dd>{{ meal_plan.food_type }}</dd></div>
                             </div>
                             <div class="meal-item">
                                 <span class="meal-icon"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i></span>
-                                <div><dt>Portion Guide</dt><dd>Follow the food label for age and weight; confirm portions with your vet.</dd></div>
+                                <div><dt>Portion Guide</dt><dd>{{ meal_plan.portion_guide }}</dd></div>
                             </div>
                             <div class="meal-item">
                                 <span class="meal-icon"><i class="fa-solid fa-droplet" aria-hidden="true"></i></span>
-                                <div><dt>Water</dt><dd>Keep fresh water available.</dd></div>
+                                <div><dt>Water</dt><dd>{{ meal_plan.water }}</dd></div>
                             </div>
                         </dl>
                         <p class="schedule-note">General guidance only; dietary needs vary by pet.</p>
@@ -282,12 +288,12 @@
                     <div class="life-stages">
                         {% set stage_titles = ['0 - 3 Months', '4 - 12 Months', '12+ Months'] %}
                         {% for index in range(3) %}
-                            <div class="life-stage {% if stage_index == index %}current-stage{% endif %}">
+                            <div class="life-stage {% if meal_plan.stage_index == index %}current-stage{% endif %}">
                                 <span class="stage-icon"><i class="fa-solid fa-paw" aria-hidden="true"></i></span>
                                 <div>
                                     <h3>{{ stage_titles[index] }}</h3>
-                                    <p>{{ stage_descriptions[index] }}</p>
-                                    {% if stage_index == index %}<span class="current-label">Current Stage</span>{% endif %}
+                                    <p>{{ meal_plan.stage_descriptions[index] }}</p>
+                                    {% if meal_plan.stage_index == index %}<span class="current-label">Current Stage</span>{% endif %}
                                 </div>
                             </div>
                             {% if index < 2 %}<span class="stage-arrow" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>{% endif %}

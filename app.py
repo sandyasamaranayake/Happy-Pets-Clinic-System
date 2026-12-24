@@ -4,12 +4,16 @@ import secrets
 from datetime import date, timedelta
 
 import click
-from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from flask import (
+    Flask, abort, flash, make_response, redirect, render_template, request, session, url_for,
+)
 from flask_login import LoginManager, current_user, login_required
 from sqlalchemy import inspect, text
 from werkzeug.security import generate_password_hash
+from werkzeug.utils import secure_filename
 from models import db, Pet, PetPlannerProfile, User, VaccinationRecord
 from auth.routes import auth_bp
+from planner_report import build_planner_report
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'happy_pets_secret_key_123'
@@ -141,6 +145,78 @@ def require_clinic_role():
         abort(403)
 
 
+def age_recorded_date(pet):
+    return (
+        pet.age_recorded_on
+        or (pet.created_at.date() if pet.created_at else date.today())
+    )
+
+
+def current_age_months(pet):
+    """Age today: the recorded age plus the full months since it was recorded."""
+    recorded_on, today = age_recorded_date(pet), date.today()
+    elapsed = (today.year - recorded_on.year) * 12 + today.month - recorded_on.month
+    if today.day < recorded_on.day:
+        elapsed -= 1
+    return pet.age_months + max(elapsed, 0)
+
+
+def meal_plan_for_pet(pet):
+    age_months = current_age_months(pet)
+    species = pet.species.strip().lower()
+    food_species = (
+        'dog' if species in {'dog', 'dogs', 'canine'}
+        else 'cat' if species in {'cat', 'cats', 'feline'}
+        else 'pet'
+    )
+    if species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'} and age_months <= 3:
+        life_stage = 'Puppy / Kitten'
+        stage_index = 0
+        daily_meals = '3 Meals / Day'
+        food_type = f'Age-appropriate {food_species} growth food'
+    elif species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'} and age_months < 12:
+        life_stage = 'Growing Stage'
+        stage_index = 1
+        daily_meals = '3 Meals / Day'
+        food_type = f'Age-appropriate {food_species} growth food'
+    elif species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'}:
+        life_stage = 'Adult Stage'
+        stage_index = 2
+        daily_meals = '2 Meals / Day'
+        food_type = f'Age-appropriate adult {food_species} food'
+    elif age_months <= 3:
+        life_stage = 'Young animal'
+        stage_index = 0
+        daily_meals = 'Follow species-specific feeding guidance'
+        food_type = f'{food_species.title()}-appropriate feed'
+    elif age_months < 12:
+        life_stage = 'Growing animal'
+        stage_index = 1
+        daily_meals = 'Follow species-specific feeding guidance'
+        food_type = f'{food_species.title()}-appropriate feed'
+    else:
+        life_stage = 'Adult animal'
+        stage_index = 2
+        daily_meals = 'Follow species-specific feeding guidance'
+        food_type = f'{food_species.title()}-appropriate feed'
+    stage_descriptions = (
+        ['Puppy / Kitten', 'Growing Stage', 'Adult Stage']
+        if species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'}
+        else ['Young animal', 'Growing animal', 'Adult animal']
+    )
+
+    return {
+        'age_months': age_months,
+        'life_stage': life_stage,
+        'stage_index': stage_index,
+        'stage_descriptions': stage_descriptions,
+        'daily_meals': daily_meals,
+        'food_type': food_type,
+        'portion_guide': 'Follow the food label for age and weight; confirm portions with your vet.',
+        'water': 'Keep fresh water available.',
+    }
+
+
 def vaccine_schedule_for_pet(pet):
     species_key = pet.species.strip().lower()
     rules = VACCINE_SCHEDULES.get(species_key, [])
@@ -152,11 +228,7 @@ def vaccine_schedule_for_pet(pet):
         }.get(species_key, 'No automatic schedule is configured for this animal. Ask its veterinarian to set a plan.')
         return [], note
 
-    registered_on = (
-        pet.age_recorded_on
-        or (pet.created_at.date() if pet.created_at else date.today())
-    )
-    estimated_birth_date = registered_on - timedelta(days=pet.age_months * 30)
+    estimated_birth_date = age_recorded_date(pet) - timedelta(days=pet.age_months * 30)
     if species_key == 'cow' and pet.planner_profile and pet.planner_profile.sex == 'Male':
         rules = [rule for rule in rules if rule[0] != 'brucellosis']
 
@@ -461,6 +533,7 @@ def pet_list():
         owner_id_value=owner_id_value,
         owner=owner,
         pets=pets,
+        current_age_months=current_age_months,
         owners=owners,
         search_error=search_error,
     )
@@ -523,6 +596,7 @@ def edit_pet(pet_id):
             return render_template(
                 'pet_edit.html',
                 pet=pet,
+                current_age=current_age_months(pet),
                 owners=owners,
                 species_options=PET_SPECIES,
                 csrf_token=get_planner_csrf_token(),
@@ -532,8 +606,10 @@ def edit_pet(pet_id):
         pet.name = name
         pet.species = species
         pet.breed = breed or None
-        pet.age_months = age_months
-        pet.age_recorded_on = date.today()
+        # Re-recording an unchanged age would shift the vaccine dates.
+        if age_months != current_age_months(pet):
+            pet.age_months = age_months
+            pet.age_recorded_on = date.today()
         pet.owner_id = owner.id
         pet.owner_name = owner.name
         pet.owner_phone = owner.phone or ''
@@ -544,6 +620,7 @@ def edit_pet(pet_id):
     return render_template(
         'pet_edit.html',
         pet=pet,
+        current_age=current_age_months(pet),
         owners=owners,
         species_options=PET_SPECIES,
         csrf_token=get_planner_csrf_token(),
@@ -634,48 +711,7 @@ def planner():
         if item['scheduled_on'] <= date.today() + timedelta(days=7)
     ]
 
-    age_months = selected_pet.age_months if selected_pet else None
-    species = selected_pet.species.strip().lower() if selected_pet else ''
-    food_species = (
-        'dog' if species in {'dog', 'dogs', 'canine'}
-        else 'cat' if species in {'cat', 'cats', 'feline'}
-        else 'pet'
-    )
-    if species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'} and age_months is not None and age_months <= 3:
-        life_stage = 'Puppy / Kitten'
-        stage_index = 0
-        daily_meals = '3 Meals / Day'
-        food_type = f'Age-appropriate {food_species} growth food'
-    elif species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'} and age_months is not None and age_months < 12:
-        life_stage = 'Growing Stage'
-        stage_index = 1
-        daily_meals = '3 Meals / Day'
-        food_type = f'Age-appropriate {food_species} growth food'
-    elif species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'}:
-        life_stage = 'Adult Stage'
-        stage_index = 2
-        daily_meals = '2 Meals / Day'
-        food_type = f'Age-appropriate adult {food_species} food'
-    elif age_months is not None and age_months <= 3:
-        life_stage = 'Young animal'
-        stage_index = 0
-        daily_meals = 'Follow species-specific feeding guidance'
-        food_type = f'{food_species.title()}-appropriate feed'
-    elif age_months is not None and age_months < 12:
-        life_stage = 'Growing animal'
-        stage_index = 1
-        daily_meals = 'Follow species-specific feeding guidance'
-        food_type = f'{food_species.title()}-appropriate feed'
-    else:
-        life_stage = 'Adult animal'
-        stage_index = 2
-        daily_meals = 'Follow species-specific feeding guidance'
-        food_type = f'{food_species.title()}-appropriate feed'
-    stage_descriptions = (
-        ['Puppy / Kitten', 'Growing Stage', 'Adult Stage']
-        if species in {'dog', 'dogs', 'canine', 'cat', 'cats', 'feline'}
-        else ['Young animal', 'Growing animal', 'Adult animal']
-    )
+    meal_plan = meal_plan_for_pet(selected_pet) if selected_pet else None
 
     next_visit_text = 'Not recorded'
     if profile and profile.next_vet_visit:
@@ -703,11 +739,7 @@ def planner():
         schedule_note=schedule_note,
         next_vaccine=next_vaccine,
         reminders=reminders,
-        life_stage=life_stage if selected_pet else None,
-        stage_index=stage_index if selected_pet else None,
-        stage_descriptions=stage_descriptions if selected_pet else None,
-        daily_meals=daily_meals if selected_pet else None,
-        food_type=food_type if selected_pet else None,
+        meal_plan=meal_plan,
         next_visit_text=next_visit_text,
         csrf_token=get_planner_csrf_token(),
         today=date.today().isoformat(),
@@ -737,6 +769,33 @@ def validate_planner_csrf():
     submitted_token = request.form.get('csrf_token', '')
     if not expected_token or not hmac.compare_digest(expected_token, submitted_token):
         abort(400, description='Invalid planner form token.')
+
+
+@app.route('/planner/pets/<int:pet_id>/report.pdf')
+@login_required
+def download_planner_report(pet_id):
+    if current_user.role.lower() not in CLINIC_ROLES | {'pet owner'}:
+        abort(403)
+    pet = get_planner_pet_or_404(pet_id)
+    schedule, schedule_note = vaccine_schedule_for_pet(pet)
+    records = (
+        VaccinationRecord.query
+        .filter_by(pet_id=pet.id)
+        .order_by(VaccinationRecord.administered_on.desc(), VaccinationRecord.id.desc())
+        .all()
+    )
+    vaccine_names = {
+        rule[0]: rule[1] for rules in VACCINE_SCHEDULES.values() for rule in rules
+    }
+    meal_plan = meal_plan_for_pet(pet)
+    response = make_response(build_planner_report(
+        pet, meal_plan['age_months'], schedule, schedule_note, records, vaccine_names, meal_plan,
+    ))
+    file_name = secure_filename(f'vaccine-meal-report-{pet.name}-{pet.id}.pdf')
+    response.headers['Content-Type'] = 'application/pdf'
+    response.headers['Content-Disposition'] = f'attachment; filename="{file_name}"'
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @app.route('/planner/pets/<int:pet_id>/profile', methods=['POST'])

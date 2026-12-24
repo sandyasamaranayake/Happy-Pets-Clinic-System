@@ -1,14 +1,17 @@
 import unittest
-from datetime import date
+from datetime import date, timedelta
 
 from flask import Flask
 from sqlalchemy import inspect
 from werkzeug.security import check_password_hash
 
 from app import (
+    PET_SPECIES,
     app as source_app,
+    current_age_months,
     db,
     login_manager,
+    meal_plan_for_pet,
     migrate_database_schema,
     vaccine_schedule_for_pet,
 )
@@ -230,6 +233,71 @@ class PlannerRouteTests(unittest.TestCase):
         response = self.client.get('/planner')
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'Search for a pet owner', response.data)
+
+    def test_owner_downloads_report_for_own_pet_only(self):
+        self.sign_in(self.owner_id)
+        page = self.client.get(f'/planner?pet_id={self.pet_id}')
+        self.assertIn(f'/planner/pets/{self.pet_id}/report.pdf'.encode(), page.data)
+
+        response = self.client.get(f'/planner/pets/{self.pet_id}/report.pdf')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, 'application/pdf')
+        self.assertTrue(response.data.startswith(b'%PDF-'))
+        self.assertIn('attachment', response.headers['Content-Disposition'])
+        self.assertIn(f'Milo-{self.pet_id}.pdf', response.headers['Content-Disposition'])
+
+        other = self.client.get(f'/planner/pets/{self.other_pet_id}/report.pdf')
+        self.assertEqual(other.status_code, 404)
+
+    def test_report_requires_login(self):
+        response = self.client.get(f'/planner/pets/{self.pet_id}/report.pdf')
+        self.assertEqual(response.status_code, 302)
+
+    def test_staff_can_download_report_for_every_species_and_sinhala_names(self):
+        self.sign_in(self.staff_id)
+        db.session.add(VaccinationRecord(
+            pet_id=self.pet_id, vaccine_code='dhpp_1', administered_on=date.today(),
+            recorded_by_user_id=self.staff_id,
+        ))
+        self.pet.name = '\u0dc3\u0dd6\u0da7\u0dd2'
+        for species in PET_SPECIES:
+            self.pet.species = species
+            db.session.commit()
+            with self.subTest(species=species):
+                response = self.client.get(f'/planner/pets/{self.pet_id}/report.pdf')
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.data.startswith(b'%PDF-'))
+
+    def test_meal_plan_follows_the_pets_current_age(self):
+        self.assertEqual(current_age_months(self.pet), 3)
+        self.assertEqual(meal_plan_for_pet(self.pet)['life_stage'], 'Puppy / Kitten')
+        self.pet.age_recorded_on = date.today() - timedelta(days=370)
+        self.assertEqual(current_age_months(self.pet), 15)
+        self.assertEqual(meal_plan_for_pet(self.pet)['life_stage'], 'Adult Stage')
+
+    def test_editing_a_pet_keeps_its_age_unless_the_age_is_changed(self):
+        self.sign_in(self.staff_id)
+        recorded_on = date.today() - timedelta(days=370)
+        self.pet.age_recorded_on = recorded_on
+        db.session.commit()
+
+        page = self.client.get(f'/pets/{self.pet_id}/edit')
+        self.assertIn(b'value="15"', page.data)
+        self.assertIn(b'15 months', self.client.get(f'/pets?owner_id={self.owner_id}').data)
+
+        with self.client.session_transaction() as session:
+            csrf_token = session['planner_csrf_token']
+        form = {
+            'csrf_token': csrf_token, 'name': 'Milo', 'species': 'Dog', 'breed': 'Labrador',
+            'owner_id': str(self.owner_id), 'age_months': '15',
+        }
+        self.client.post(f'/pets/{self.pet_id}/edit', data=form)
+        pet = db.session.get(Pet, self.pet_id)
+        self.assertEqual((pet.breed, pet.age_months, pet.age_recorded_on), ('Labrador', 3, recorded_on))
+
+        self.client.post(f'/pets/{self.pet_id}/edit', data={**form, 'age_months': '20'})
+        pet = db.session.get(Pet, self.pet_id)
+        self.assertEqual((pet.age_months, pet.age_recorded_on), (20, date.today()))
 
     def test_planner_requires_login(self):
         self.assertEqual(self.client.get('/planner').status_code, 302)
