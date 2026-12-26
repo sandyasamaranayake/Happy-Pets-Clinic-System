@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, timedelta
 
-from flask import Flask
+from flask import Flask, g
 from sqlalchemy import inspect
 from werkzeug.security import check_password_hash
 
@@ -298,6 +298,33 @@ class PlannerRouteTests(unittest.TestCase):
         self.client.post(f'/pets/{self.pet_id}/edit', data={**form, 'age_months': '20'})
         pet = db.session.get(Pet, self.pet_id)
         self.assertEqual((pet.age_months, pet.age_recorded_on), (20, date.today()))
+
+    def fresh_get(self, path):
+        # setUp keeps one app context open, so drop Flask-Login's cached user
+        # to make each request load the user from the session cookie.
+        g.pop('_login_user', None)
+        return self.client.get(path)
+
+    def test_every_role_can_log_out_from_every_page(self):
+        pages = {
+            self.staff_id: ['/dashboard', '/planner', '/pets', '/pets/new', f'/pets/{self.pet_id}/edit'],
+            self.owner_id: ['/dashboard', '/planner'],
+        }
+        for user_id, paths in pages.items():
+            self.sign_in(user_id)
+            for path in paths:
+                with self.subTest(user_id=user_id, path=path):
+                    self.assertIn(b'href="/auth/logout"', self.fresh_get(path).data)
+
+            response = self.fresh_get('/auth/logout')
+            self.assertEqual(response.headers['Location'], '/auth/logged-out')
+            response = self.fresh_get('/auth/logged-out')
+            self.assertIn(b'You Have Been Logged Out', response.data)
+            self.assertIn(b'href="/auth/login"', response.data)
+            for path in paths:
+                response = self.fresh_get(path)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn('/auth/login', response.headers['Location'])
 
     def test_planner_requires_login(self):
         self.assertEqual(self.client.get('/planner').status_code, 302)

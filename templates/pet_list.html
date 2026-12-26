@@ -9,9 +9,14 @@
 {% block content %}
 <main class="registration-page">
     <section class="registration-card pet-list-card">
-        <a class="registration-back" href="{{ url_for('dashboard') }}">
-            <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to dashboard
-        </a>
+        <div class="page-links">
+            <a class="registration-back" href="{{ url_for('dashboard') }}">
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to dashboard
+            </a>
+            <a class="registration-back" href="{{ url_for('auth.logout') }}">
+                <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Logout
+            </a>
+        </div>
         <div class="registration-heading">
             <span class="section-icon"><i class="fa-solid fa-list-check" aria-hidden="true"></i></span>
             <div>

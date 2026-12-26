@@ -499,6 +499,7 @@ a.nav-link:focus-visible,
     text-decoration: none;
 }
 
+.page-links { display: flex; justify-content: space-between; gap: 12px; }
 .registration-back:hover { color: var(--planner-blue); }
 
 .registration-heading {

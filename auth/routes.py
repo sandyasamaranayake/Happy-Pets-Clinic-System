@@ -78,8 +78,14 @@ def register():
 @login_required
 def logout():
     logout_user()
-    flash('You have been logged out.', 'info')
-    return redirect(url_for('auth.login'))
+    return redirect(url_for('auth.logged_out'))
+
+
+@auth_bp.route('/logged-out')
+def logged_out():
+    if current_user.is_authenticated:
+        return redirect(url_for('dashboard'))
+    return render_template('auth/logout.html')
 
 
 @auth_bp.route('/forgot-password', methods=['GET', 'POST'])
