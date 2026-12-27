@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 from flask import Flask, g
 from sqlalchemy import inspect
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import (
     PET_SPECIES,
@@ -325,6 +325,57 @@ class PlannerRouteTests(unittest.TestCase):
                 response = self.fresh_get(path)
                 self.assertEqual(response.status_code, 302)
                 self.assertIn('/auth/login', response.headers['Location'])
+
+    def test_search_finds_owner_by_login_username(self):
+        self.sign_in(self.staff_id)
+        for path in ('/planner', '/pets'):
+            with self.subTest(path=path):
+                response = self.client.get(path, query_string={'owner_query': 'planner-test-other-owner'})
+                self.assertIn(b'Luna', response.data)
+                self.assertNotIn(b'Milo', response.data)
+                self.assertIn(b'<td>planner-test-other-owner</td>', response.data)
+
+                response = self.client.get(path, query_string={'owner_query': '%'})
+                self.assertIn(b'matched that ID, name or username', response.data)
+
+        # Staff accounts never appear as pet owners.
+        response = self.client.get('/planner', query_string={'owner_query': 'planner-test-staff'})
+        self.assertIn(b'matched that ID, name or username', response.data)
+
+    def log_in(self, username, role, next_page):
+        return self.client.post('/auth/login', data={
+            'email': username, 'password': 'test-password', 'role': role, 'next': next_page,
+        }).headers.get('Location')
+
+    def test_login_returns_to_the_planner_search(self):
+        for user in (self.staff, self.owner):
+            user.password = generate_password_hash('test-password')
+        db.session.commit()
+        search = f'/planner?owner_query={self.owner_id}'
+
+        response = self.client.get(search, follow_redirects=True)
+        self.assertEqual(response.request.path, '/auth/login')
+        self.assertIn(f'name="next" value="{search}"'.encode(), response.data)
+
+        self.assertEqual(self.log_in(self.staff.username, 'Staff', search), search)
+        self.assertEqual(self.log_in(self.owner.username, 'Pet Owner', '/planner'), '/planner')
+
+        g.pop('_login_user', None)
+        page = self.client.get('/planner')
+        self.assertIn(b'Logged in as Pet Owner (planner-test-owner, Pet Owner)', page.data)
+        self.assertIn(f'value="{self.owner_id}" readonly'.encode(), b' '.join(page.data.split()))
+        self.assertIn(b'Milo', page.data)
+
+    def test_login_ignores_unsafe_or_unusable_return_pages(self):
+        self.staff.password = generate_password_hash('test-password')
+        db.session.commit()
+        for target in (
+            '', 'https://evil.example/', '//evil.example/', '/\\evil.example', '/\t/evil.example',
+            'javascript:alert(1)', '/auth/logout', '/no-such-page',
+            f'/planner/pets/{self.pet_id}/vaccinations',
+        ):
+            with self.subTest(target=target):
+                self.assertEqual(self.log_in(self.staff.username, 'Staff', target), '/dashboard')
 
     def test_planner_requires_login(self):
         self.assertEqual(self.client.get('/planner').status_code, 302)

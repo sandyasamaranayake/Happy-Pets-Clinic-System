@@ -5,8 +5,9 @@
 # ==============================================================================
 
 import random
-from flask import Blueprint, render_template, redirect, url_for, request, flash
+from flask import Blueprint, current_app, render_template, redirect, url_for, request, flash
 from flask_login import login_user, logout_user, login_required, current_user
+from werkzeug.exceptions import HTTPException
 from werkzeug.security import generate_password_hash, check_password_hash
 from models import db, User
 
@@ -15,6 +16,26 @@ auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
 
 # Mock store for OTP codes
 otp_store = {}
+
+
+def page_after_login():
+    """The page the user asked for before signing in, or the dashboard.
+
+    Only pages of this site are accepted, so a crafted link cannot send the
+    user to another website after login.
+    """
+    target = request.values.get('next', '')
+    if target.startswith('/') and not target.startswith('//') and '\\' not in target and target.isprintable():
+        try:
+            endpoint, _ = current_app.create_url_adapter(request).match(
+                target.split('?', 1)[0], method='GET',
+            )
+        except HTTPException:
+            endpoint = None
+        if endpoint and not endpoint.startswith('auth.'):
+            return target
+    return url_for('dashboard')
+
 
 @auth_bp.route('/login', methods=['GET', 'POST'])
 def login():
@@ -33,7 +54,7 @@ def login():
 
             login_user(user)
             flash('Successfully logged in!', 'success')
-            return redirect(url_for('dashboard'))
+            return redirect(page_after_login())
         else:
             flash('Invalid username or password.', 'danger')
 

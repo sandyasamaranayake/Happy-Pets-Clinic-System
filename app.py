@@ -522,8 +522,8 @@ def pet_list():
                     owners.append(owner)
     elif owner_query:
         if not owners:
-            search_error = 'No pet owner matched that ID or name.'
-        elif owner_query.isdecimal():
+            search_error = 'No pet owner matched that ID, name or username.'
+        elif len(owners) == 1:
             owner = owners[0]
             pets = Pet.query.filter_by(owner_id=owner.id).order_by(Pet.name).all()
 
@@ -547,7 +547,10 @@ def search_pet_owners(query=''):
         if query.isdecimal():
             owner_query = owner_query.filter_by(id=int(query))
         else:
-            owner_query = owner_query.filter(User.name.ilike(f'%{query}%'))
+            owner_query = owner_query.filter(db.or_(
+                User.name.icontains(query, autoescape=True),
+                User.username.icontains(query, autoescape=True),
+            ))
     return owner_query.order_by(User.name, User.id).all()
 
 
@@ -662,8 +665,8 @@ def planner():
     elif owner_query:
         owners = search_pet_owners(owner_query)
         if not owners:
-            owner_search_error = 'No Pet Owner account matched that ID or name.'
-        elif owner_query.isdecimal():
+            owner_search_error = 'No Pet Owner account matched that ID, name or username.'
+        elif len(owners) == 1:
             owner = owners[0]
             owner_id = owner.id
             owner_id_value = str(owner.id)
