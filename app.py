@@ -6,6 +6,7 @@ from flask_login import LoginManager, login_required
 from models import db, User, Pet
 from sqlalchemy import or_
 from auth.routes import auth_bp
+from ai_assistant import ai_bp
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'happy_pets_secret_key_123'
@@ -27,6 +28,7 @@ def load_user(user_id):
 
 # Register Authentication Blueprint (Leader's Module - Untouched)
 app.register_blueprint(auth_bp)
+app.register_blueprint(ai_bp)
 
 @app.route('/')
 def index():
