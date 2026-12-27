@@ -1,6 +1,6 @@
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 db = SQLAlchemy()
 
@@ -15,17 +15,71 @@ class User(UserMixin, db.Model):
 
 class Pet(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    owner_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
-    age_recorded_on = db.Column(db.Date)
+    pet_code = db.Column(db.String(20), unique=True, nullable=True)
     name = db.Column(db.String(100), nullable=False)
     species = db.Column(db.String(50), nullable=False)
     breed = db.Column(db.String(100))
-    age_months = db.Column(db.Integer, nullable=False)
+    dob = db.Column(db.String(20), nullable=True)
+    age_months = db.Column(db.Integer, nullable=False, default=1)
+    age_recorded_on = db.Column(db.Date)
+    gender = db.Column(db.String(20), nullable=True)
+    weight = db.Column(db.Float, nullable=True)
+    color_markings = db.Column(db.String(150), nullable=True)
+    microchip_id = db.Column(db.String(100), nullable=True)
+
+    # Owner Details
+    owner_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
     owner_name = db.Column(db.String(100), nullable=False)
-    owner_phone = db.Column(db.String(20), nullable=False)
+    owner_phone = db.Column(db.String(30), nullable=False)
+    email = db.Column(db.String(120), nullable=True)
+    emergency_contact = db.Column(db.String(30), nullable=True)
+    address = db.Column(db.String(250), nullable=True)
+    preferred_vet = db.Column(db.String(100), nullable=True)
+    status = db.Column(db.String(20), default='Active')
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
     owner = db.relationship('User', foreign_keys=[owner_id], backref=db.backref('pets', lazy=True))
+
+    @property
+    def birth_date(self):
+        """The date of birth, or None when it is not known."""
+        try:
+            return date.fromisoformat(self.dob) if self.dob else None
+        except ValueError:
+            return None
+
+    @property
+    def estimated_birth_date(self):
+        return self.birth_date or self._age_recorded_date() - timedelta(days=self.age_months * 30)
+
+    def _age_recorded_date(self):
+        return self.age_recorded_on or (self.created_at.date() if self.created_at else date.today())
+
+    def calculate_age_months(self):
+        """Age today, from the date of birth or from the recorded age."""
+        start, today = self.birth_date or self._age_recorded_date(), date.today()
+        months = (today.year - start.year) * 12 + today.month - start.month
+        if today.day < start.day:
+            months -= 1
+        return max(months, 0) + (0 if self.birth_date else self.age_months)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'pet_code': self.pet_code or f"PT-{self.id:03d}",
+            'name': self.name,
+            'pet_type': self.species,
+            'breed': self.breed or '',
+            'dob': self.dob or '',
+            'age_months': self.calculate_age_months(),
+            'gender': self.gender or '',
+            'weight': self.weight or '',
+            'owner_id': self.owner_id,
+            'owner_name': self.owner_name,
+            'owner_phone': self.owner_phone or '',
+            'preferred_vet': self.preferred_vet or '',
+            'status': self.status or 'Active'
+        }
 
 
 class PetPlannerProfile(db.Model):

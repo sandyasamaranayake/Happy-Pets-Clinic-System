@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% block title %}Happy Pets Clinic - Register New Pet{% endblock %}
+
+{% block extra_css %}
+<style>
+  .form-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 1.5rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    height: 100%;
+  }
+  .card-badge-icon {
+    width: 36px; height: 36px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.1rem;
+  }
+  .form-label {
+    font-size: 0.78rem; font-weight: 600; color: #334155; margin-bottom: 0.35rem;
+  }
+  .form-control, .form-select {
+    border-radius: 10px; border: 1px solid #E2E8F0;
+    background-color: #F8FAFC; font-size: 0.875rem; padding: 0.6rem 0.85rem;
+  }
+  .form-control:focus, .form-select:focus {
+    background-color: #FFFFFF; border-color: #2563EB;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid" style="max-width: 1150px;">
+  <!-- Page Header -->
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+      <h3 class="fw-bold text-dark mb-1">Register New Pet</h3>
+      <p class="text-muted small mb-0">Enter medical and companion records below to initialize a veterinary portfolio</p>
+    </div>
+    <a href="{{ url_for('pet_list') }}" class="btn btn-white bg-white border px-3 py-2 fw-medium rounded-3 text-secondary small">
+      <i class="bi bi-list-ul me-1"></i> View Registered Pets
+    </a>
+  </div>
+
+  <!-- Flash Notification Message -->
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      {% for category, message in messages %}
+        <div class="alert alert-{{ category }} alert-dismissible fade show rounded-3 small" role="alert">
+          <i class="bi {{ 'bi-exclamation-triangle-fill' if category == 'danger' else 'bi-check-circle-fill' }} me-2"></i>{{ message }}
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      {% endfor %}
+    {% endif %}
+  {% endwith %}
+
+  <!-- Registration Form -->
+  <form method="POST" action="{{ url_for('register_pet') }}" id="registerPetForm">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="row g-4">
+      <!-- Left Card: Pet Information -->
+      <div class="col-12 col-xl-6">
+        <div class="form-card">
+          <div class="d-flex align-items-center gap-3 mb-4">
+            <div class="card-badge-icon bg-primary bg-opacity-10 text-primary">
+              <i class="bi bi-shield-heart"></i>
+            </div>
+            <h6 class="fw-bold mb-0 text-dark">Pet Information</h6>
+          </div>
+
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label">Pet Name *</label>
+              <input type="text" name="pet_name" class="form-control" placeholder="e.g. Max" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Species *</label>
+              <select name="species" class="form-select" required>
+                <option value="" selected disabled>Select species</option>
+                {% for species in species_options %}
+                <option value="{{ species }}">{{ species }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Breed *</label>
+              <input type="text" name="breed" class="form-control" placeholder="e.g. Golden Retriever" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Date of Birth</label>
+              <input type="date" name="dob" id="petDob" class="form-control">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="petAgeMonths">Age in Months (if birth date unknown)</label>
+              <input type="number" name="age_months" id="petAgeMonths" class="form-control" min="0" max="600" step="1" placeholder="e.g. 4" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Gender *</label>
+              <select name="gender" class="form-select" required>
+                <option value="" selected disabled>Select gender</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Weight (kg)</label>
+              <input type="number" step="0.1" name="weight" class="form-control" placeholder="e.g. 12.5">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Color / Markings</label>
+              <input type="text" name="color_markings" class="form-control" placeholder="e.g. Spotted, Golden blonde">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Microchip ID</label>
+              <input type="text" name="microchip_id" class="form-control" placeholder="e.g. 981022300456111">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Card: Owner Information -->
+      <div class="col-12 col-xl-6">
+        <div class="form-card">
+          <div class="d-flex align-items-center gap-3 mb-4">
+            <div class="card-badge-icon bg-success bg-opacity-10 text-success">
+              <i class="bi bi-person-badge"></i>
+            </div>
+            <h6 class="fw-bold mb-0 text-dark">Owner Information</h6>
+          </div>
+
+          <div class="row g-3">
+            <div class="col-12">
+              <label class="form-label" for="ownerId">Pet Owner Account (Owner ID) *</label>
+              <select name="owner_id" id="ownerId" class="form-select" required>
+                <option value="">Select the pet owner</option>
+                {% for owner in owners %}
+                <option value="{{ owner.id }}" data-name="{{ owner.name }}" data-phone="{{ owner.phone or '' }}" data-address="{{ owner.address or '' }}">#{{ owner.id }} - {{ owner.name }} ({{ owner.username }})</option>
+                {% endfor %}
+              </select>
+              <small class="text-muted">The vaccine planner finds pets by this ID. New owners must create an account on the sign-up page first.</small>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Owner Name *</label>
+              <input type="text" name="owner_name" class="form-control" placeholder="e.g. Samantha Cooray" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Phone Number *</label>
+              <input type="text" name="phone_number" class="form-control" placeholder="e.g. +94 77 123 4567" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Email Address</label>
+              <input type="email" name="email" class="form-control" placeholder="e.g. samantha@gmail.com">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Emergency Contact</label>
+              <input type="text" name="emergency_contact" class="form-control" placeholder="e.g. +94 77 987 6543">
+            </div>
+            <div class="col-12">
+              <label class="form-label">Address</label>
+              <input type="text" name="address" class="form-control" placeholder="e.g. 45, Flower Road, Colombo 03">
+            </div>
+            <div class="col-12">
+              <label class="form-label">Preferred Vet</label>
+              <select name="preferred_vet" class="form-select">
+                <option value="Dr. Udayakantha" selected>Dr. Udayakantha</option>
+                <option value="Dr. Sandya Madushani">Dr. Sandya Madushani</option>
+                <option value="Dr. Kamal Perera">Dr. Kamal Perera</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Submit & Reset Buttons -->
+    <div class="mt-4 d-flex gap-2">
+      <button type="submit" class="btn btn-primary px-4 py-2 fw-semibold rounded-3" style="background-color: #1D4ED8;">
+        <i class="bi bi-database-add me-2"></i>Save Pet Record
+      </button>
+      <button type="reset" class="btn btn-white bg-white border px-4 py-2 fw-medium rounded-3 text-secondary">
+        Reset Form
+      </button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const petForm = document.getElementById('registerPetForm');
+  const ownerSelect = document.getElementById('ownerId');
+  const dobInput = document.getElementById('petDob');
+  const ageInput = document.getElementById('petAgeMonths');
+
+  // The age is needed only when there is no date of birth.
+  function updateAgeField() {
+    ageInput.required = !dobInput.value;
+    ageInput.disabled = Boolean(dobInput.value);
+  }
+  dobInput.addEventListener('input', updateAgeField);
+  petForm.addEventListener('reset', () => setTimeout(updateAgeField));
+
+  ownerSelect.addEventListener('change', () => {
+    const owner = ownerSelect.selectedOptions[0].dataset;
+    petForm.elements.owner_name.value = owner.name || '';
+    petForm.elements.phone_number.value = owner.phone || '';
+    petForm.elements.address.value = owner.address || '';
+  });
+
+  // Put back what was typed when the server reports a mistake.
+  for (const [name, value] of Object.entries({{ values|tojson }})) {
+    if (petForm.elements[name]) petForm.elements[name].value = value;
+  }
+  updateAgeField();
+</script>
+{% endblock %}

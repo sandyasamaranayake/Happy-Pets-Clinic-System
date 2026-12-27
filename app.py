@@ -1,11 +1,13 @@
 import hmac
 import math
+import os
 import secrets
 from datetime import date, timedelta
 
 import click
+import requests
 from flask import (
-    Flask, abort, flash, make_response, redirect, render_template, request, session, url_for,
+    Flask, abort, flash, jsonify, make_response, redirect, render_template, request, session, url_for,
 )
 from flask_login import LoginManager, current_user, login_required
 from sqlalchemy import inspect, text
@@ -19,6 +21,9 @@ app = Flask(__name__)
 app.config['SECRET_KEY'] = 'happy_pets_secret_key_123'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///happypets.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+# Optional Gemini API Key for Floating AI Care Assistant
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "YOUR_GEMINI_API_KEY")
 
 db.init_app(app)
 
@@ -145,24 +150,8 @@ def require_clinic_role():
         abort(403)
 
 
-def age_recorded_date(pet):
-    return (
-        pet.age_recorded_on
-        or (pet.created_at.date() if pet.created_at else date.today())
-    )
-
-
-def current_age_months(pet):
-    """Age today: the recorded age plus the full months since it was recorded."""
-    recorded_on, today = age_recorded_date(pet), date.today()
-    elapsed = (today.year - recorded_on.year) * 12 + today.month - recorded_on.month
-    if today.day < recorded_on.day:
-        elapsed -= 1
-    return pet.age_months + max(elapsed, 0)
-
-
 def meal_plan_for_pet(pet):
-    age_months = current_age_months(pet)
+    age_months = pet.calculate_age_months()
     species = pet.species.strip().lower()
     food_species = (
         'dog' if species in {'dog', 'dogs', 'canine'}
@@ -228,7 +217,7 @@ def vaccine_schedule_for_pet(pet):
         }.get(species_key, 'No automatic schedule is configured for this animal. Ask its veterinarian to set a plan.')
         return [], note
 
-    estimated_birth_date = age_recorded_date(pet) - timedelta(days=pet.age_months * 30)
+    estimated_birth_date = pet.estimated_birth_date
     if species_key == 'cow' and pet.planner_profile and pet.planner_profile.sex == 'Male':
         rules = [rule for rule in rules if rule[0] != 'brucellosis']
 
@@ -343,6 +332,20 @@ def migrate_database_schema():
             """
         ))
 
+    db.session.commit()
+
+    # Columns added with the Pet List and Register New Pet pages.
+    pet_columns = {column['name'] for column in inspect(db.engine).get_columns('pet')}
+    for column in Pet.__table__.columns:
+        if column.name not in pet_columns:
+            column_type = column.type.compile(db.engine.dialect)
+            db.session.execute(text(f'ALTER TABLE pet ADD COLUMN {column.name} {column_type}'))
+    db.session.execute(text("UPDATE pet SET status = 'Active' WHERE status IS NULL"))
+    db.session.execute(text("UPDATE pet SET pet_code = printf('PT-%03d', id) WHERE pet_code IS NULL"))
+    db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS ix_pet_pet_code ON pet(pet_code)'))
+
+    db.session.commit()
+
     record_columns = {column['name'] for column in inspect(db.engine).get_columns('vaccination_record')}
     if 'next_due_on' not in record_columns:
         db.session.execute(text(
@@ -383,161 +386,237 @@ def create_clinic_user_command(role, username, name):
         click.echo(f'{user.role} account created with user ID {user.id}.')
 
 
-@app.route('/pets/new', methods=['GET', 'POST'])
+# ==================== PET RECORDS & REGISTRATION ====================
+
+def pet_owners():
+    return User.query.filter(db.func.lower(User.role) == 'pet owner').order_by(User.name, User.id).all()
+
+
+def find_pet_owner(owner_id):
+    """The Pet Owner account with this ID, or None."""
+    if not str(owner_id).isdecimal():
+        return None
+    owner = db.session.get(User, int(owner_id))
+    return owner if owner and owner.role.lower() == 'pet owner' else None
+
+
+def next_pet_code():
+    last_pet = Pet.query.order_by(Pet.id.desc()).first()
+    return f"PT-{(last_pet.id + 1) if last_pet else 1:03d}"
+
+
+def parse_age(value):
+    """A whole number of months from 0 to 600, or None."""
+    value = str(value).strip()
+    return int(value) if value.isdecimal() and int(value) <= 600 else None
+
+
+@app.route('/pet-list')
+@login_required
+def pet_list():
+    require_clinic_role()
+    return render_template(
+        'PetList.html', active_page='pet_list', owners=pet_owners(), species_options=PET_SPECIES,
+    )
+
+
+@app.route('/register-pet', methods=['GET', 'POST'])
 @login_required
 def register_pet():
     require_clinic_role()
 
     if request.method == 'POST':
         validate_planner_csrf()
-        name = request.form.get('name', '').strip()
-        species = request.form.get('species', '').strip()
-        breed = request.form.get('breed', '').strip()
-        owner_mode = request.form.get('owner_mode', 'existing')
-        owner_id_value = request.form.get('owner_id', '').strip()
-        raw_age = request.form.get('age_months', '').strip()
-        owner_name = request.form.get('owner_name', '').strip()
-        owner_username = request.form.get('owner_username', '').strip()
-        owner_phone = request.form.get('owner_phone', '').strip()
-        owner_password = request.form.get('owner_password', '')
-        owner_password_confirm = request.form.get('owner_password_confirm', '')
-
+        form = {key: value.strip() for key, value in request.form.items()}
         errors = []
-        if not name or len(name) > 100:
-            errors.append('Enter a pet name of 1-100 characters.')
-        if species not in PET_SPECIES:
-            errors.append('Choose a supported animal species.')
-        if len(breed) > 100:
-            errors.append('Breed must be 100 characters or fewer.')
-        owner = None
-        if owner_mode == 'existing':
-            try:
-                owner_id = int(owner_id_value)
-                owner = User.query.filter_by(id=owner_id).first()
-                if owner is None or owner.role.lower() != 'pet owner':
-                    errors.append('Choose a valid Pet Owner ID.')
-            except ValueError:
-                errors.append('Enter a valid Pet Owner ID.')
-        elif owner_mode == 'new':
-            if not owner_name or len(owner_name) > 100:
-                errors.append('Enter the pet owner name (1-100 characters).')
-            if not owner_username or len(owner_username) > 50:
-                errors.append('Enter a username of 1-50 characters for the pet owner.')
-            elif User.query.filter_by(username=owner_username).first():
-                errors.append('That username is already registered.')
-            if len(owner_phone) > 15:
-                errors.append('The pet owner phone number must be 15 characters or fewer.')
-            if len(owner_password) < 8:
-                errors.append('The pet owner password must contain at least 8 characters.')
-            if owner_password != owner_password_confirm:
-                errors.append('The pet owner passwords do not match.')
-        else:
-            errors.append('Choose whether to use an existing owner or create a new one.')
 
-        try:
-            age_months = int(raw_age)
-            if age_months < 0 or age_months > 600:
-                errors.append('Age must be between 0 and 600 months.')
-        except ValueError:
-            age_months = None
-            errors.append('Enter the pet age as a whole number of months.')
+        for field, label in (('pet_name', 'pet name'), ('breed', 'breed'),
+                             ('owner_name', 'owner name'), ('phone_number', 'phone number')):
+            if not form.get(field):
+                errors.append(f'Enter the {label}.')
+        if form.get('species') not in PET_SPECIES:
+            errors.append('Choose a supported animal species.')
+        owner = find_pet_owner(form.get('owner_id', ''))
+        if owner is None:
+            errors.append('Choose the Pet Owner account (Owner ID).')
+
+        # The vaccine schedule and meal plan depend on the age, so it is required.
+        birth_date, age_months = None, None
+        if form.get('dob'):
+            try:
+                birth_date = date.fromisoformat(form['dob'])
+            except ValueError:
+                pass
+            if birth_date is None or birth_date > date.today():
+                errors.append('Enter a valid date of birth that is not in the future.')
+        else:
+            age_months = parse_age(form.get('age_months', ''))
+            if age_months is None:
+                errors.append('Enter the date of birth, or the age in months (0-600).')
+
+        weight = None
+        if form.get('weight'):
+            try:
+                weight = float(form['weight'])
+            except ValueError:
+                pass
+            if weight is None or not math.isfinite(weight) or weight <= 0:
+                errors.append('Weight must be a number greater than zero.')
 
         if errors:
             for error in errors:
                 flash(error, 'danger')
             return render_template(
-                'pet_registration.html',
-                csrf_token=get_planner_csrf_token(),
-                values=request.form,
-                owners=User.query.filter(
-                    db.func.lower(User.role) == 'pet owner'
-                ).order_by(User.name).all(),
-                species_options=PET_SPECIES,
+                'RegisterNewPet.html', active_page='register_pet', owners=pet_owners(),
+                species_options=PET_SPECIES, csrf_token=get_planner_csrf_token(),
+                values={key: value for key, value in form.items() if key != 'csrf_token'},
             ), 400
 
-        if owner_mode == 'new':
-            owner = User(
-                name=owner_name,
-                username=owner_username,
-                phone=owner_phone or None,
-                password=generate_password_hash(owner_password),
-                role='Pet Owner',
-            )
-            db.session.add(owner)
-            db.session.flush()
-
-        pet = Pet(
-            owner_id=owner.id,
+        new_pet = Pet(
+            pet_code=next_pet_code(),
+            name=form['pet_name'],
+            species=form['species'],
+            breed=form['breed'],
+            dob=birth_date.isoformat() if birth_date else None,
+            age_months=age_months or 0,
             age_recorded_on=date.today(),
-            name=name,
-            species=species,
-            breed=breed or None,
-            age_months=age_months,
-            owner_name=owner.name,
-            owner_phone=owner.phone or '',
+            gender=form.get('gender') or None,
+            weight=weight,
+            color_markings=form.get('color_markings'),
+            microchip_id=form.get('microchip_id'),
+            owner_id=owner.id,
+            owner_name=form['owner_name'],
+            owner_phone=form['phone_number'],
+            email=form.get('email'),
+            emergency_contact=form.get('emergency_contact'),
+            address=form.get('address'),
+            preferred_vet=form.get('preferred_vet'),
+            status='Active',
         )
-        db.session.add(pet)
+        new_pet.age_months = new_pet.calculate_age_months()
+        # The planner shows sex and weight from its own profile.
+        new_pet.planner_profile = PetPlannerProfile(sex=new_pet.gender, weight_kg=weight)
+        db.session.add(new_pet)
         db.session.commit()
-        if owner_mode == 'new':
-            flash(
-                f'{pet.name} was registered and Pet Owner account #{owner.id} was created.',
-                'success',
-            )
-        else:
-            flash(f'{pet.name} was added to the pet records.', 'success')
-        return redirect(url_for('planner', pet_id=pet.id))
+
+        flash(f"Successfully registered {new_pet.name} ({new_pet.pet_code}) for Owner ID #{owner.id}!", "success")
+        return redirect(url_for('register_pet'))
 
     return render_template(
-        'pet_registration.html',
-        csrf_token=get_planner_csrf_token(),
-        values={},
-        owners=User.query.filter(
-            db.func.lower(User.role) == 'pet owner'
-        ).order_by(User.name).all(),
-        species_options=PET_SPECIES,
+        'RegisterNewPet.html', active_page='register_pet', owners=pet_owners(),
+        species_options=PET_SPECIES, csrf_token=get_planner_csrf_token(), values={},
     )
 
 
-@app.route('/pets')
+# ==================== AJAX REST APIs FOR PET LIST ====================
+
+@app.route('/api/pets', methods=['GET'])
 @login_required
-def pet_list():
+def get_pets():
     require_clinic_role()
-    owner_query = request.args.get('owner_query', '').strip()
-    owner_id_value = request.args.get('owner_id', '').strip()
-    owner = None
-    pets = []
-    search_error = None
-    owners = search_pet_owners(owner_query)
+    search = request.args.get('search', '').strip().lower()
+    pet_type = request.args.get('type', 'All')
+    age_filter = request.args.get('age', 'All')
+    status = request.args.get('status', 'All')
 
-    if owner_id_value:
-        if not owner_id_value.isdecimal():
-            search_error = 'Enter a numeric Owner ID.'
-        else:
-            owner = User.query.filter_by(id=int(owner_id_value)).first()
-            if owner is None or owner.role.lower() != 'pet owner':
-                search_error = 'No pet owner was found for that ID.'
-            else:
-                pets = Pet.query.filter_by(owner_id=owner.id).order_by(Pet.name).all()
-                if owner_query and owner not in owners:
-                    owners.append(owner)
-    elif owner_query:
-        if not owners:
-            search_error = 'No pet owner matched that ID, name or username.'
-        elif len(owners) == 1:
-            owner = owners[0]
-            pets = Pet.query.filter_by(owner_id=owner.id).order_by(Pet.name).all()
+    query = Pet.query
+    if search.startswith('#') and search[1:].isdecimal():
+        # "#1" lists only the pets of Owner ID 1.
+        query, search = query.filter_by(owner_id=int(search[1:])), ''
+    if pet_type != 'All':
+        query = query.filter_by(species=pet_type)
+    if status != 'All':
+        query = query.filter_by(status=status)
 
-    return render_template(
-        'pet_list.html',
-        owner_query=owner_query,
-        owner_id_value=owner_id_value,
-        owner=owner,
-        pets=pets,
-        current_age_months=current_age_months,
-        owners=owners,
-        search_error=search_error,
-    )
+    filtered = []
+    for pet in query.order_by(Pet.id.asc()).all():
+        pet_dict = pet.to_dict()
+        age_m = pet_dict['age_months']
 
+        if search and not (
+            search == str(pet.owner_id) or
+            search in pet_dict['pet_code'].lower() or
+            search in pet.name.lower() or
+            search in pet.owner_name.lower() or
+            search in (pet.breed or '').lower()
+        ):
+            continue
+
+        if age_filter == '0-12' and not (age_m <= 12):
+            continue
+        elif age_filter == '13-36' and not (13 <= age_m <= 36):
+            continue
+        elif age_filter == '37+' and not (age_m >= 37):
+            continue
+
+        filtered.append(pet_dict)
+
+    return jsonify(filtered)
+
+
+@app.route('/api/pets/<int:pet_id>', methods=['PUT'])
+@login_required
+def update_pet(pet_id):
+    require_clinic_role()
+    pet = db.session.get(Pet, pet_id)
+    if not pet:
+        return jsonify({'error': 'Pet not found'}), 404
+
+    data = request.get_json()
+    text = {}
+    for key, current in (('name', pet.name), ('breed', pet.breed),
+                         ('owner_name', pet.owner_name), ('owner_phone', pet.owner_phone)):
+        text[key] = str(data.get(key, current) or '').strip()
+    if not text['name'] or not text['owner_name']:
+        return jsonify({'error': 'Enter the pet name and owner name.'}), 400
+    species = data.get('pet_type', pet.species)
+    if species not in PET_SPECIES:
+        return jsonify({'error': 'Choose a supported animal species.'}), 400
+    status = data.get('status', pet.status)
+    if status not in ('Active', 'Inactive'):
+        return jsonify({'error': 'Choose Active or Inactive.'}), 400
+    owner = pet.owner
+    if data.get('owner_id'):
+        owner = find_pet_owner(data['owner_id'])
+        if owner is None:
+            return jsonify({'error': 'Choose a valid Pet Owner ID.'}), 400
+    age_months = parse_age(data.get('age_months', pet.calculate_age_months()))
+    if age_months is None:
+        return jsonify({'error': 'Age must be between 0 and 600 months.'}), 400
+
+    pet.name, pet.breed = text['name'], text['breed']
+    pet.owner_name, pet.owner_phone = text['owner_name'], text['owner_phone']
+    pet.species, pet.status, pet.owner = species, status, owner
+    # A date of birth always decides the age. Re-recording an unchanged age
+    # would shift the vaccine dates.
+    if pet.birth_date is None and age_months != pet.calculate_age_months():
+        pet.age_months = age_months
+        pet.age_recorded_on = date.today()
+
+    db.session.commit()
+    return jsonify(pet.to_dict())
+
+
+@app.route('/api/pets/<int:pet_id>', methods=['DELETE'])
+@login_required
+def delete_pet(pet_id):
+    require_clinic_role()
+    pet = db.session.get(Pet, pet_id)
+    if not pet:
+        return jsonify({'error': 'Pet not found'}), 404
+    if pet.vaccination_records:
+        return jsonify({
+            'error': f'{pet.name} has vaccination records, so it cannot be deleted. Set its status to Inactive instead.',
+        }), 409
+
+    if pet.planner_profile:
+        db.session.delete(pet.planner_profile)
+    db.session.delete(pet)
+    db.session.commit()
+    return jsonify({'message': 'Deleted'})
+
+
+# ==================== VACCINE & MEAL PLANNER ====================
 
 def search_pet_owners(query=''):
     owner_query = User.query.filter(
@@ -552,83 +631,6 @@ def search_pet_owners(query=''):
                 User.username.icontains(query, autoescape=True),
             ))
     return owner_query.order_by(User.name, User.id).all()
-
-
-@app.route('/pets/<int:pet_id>/edit', methods=['GET', 'POST'])
-@login_required
-def edit_pet(pet_id):
-    require_clinic_role()
-    pet = Pet.query.filter_by(id=pet_id).first_or_404()
-    owners = User.query.filter(
-        db.func.lower(User.role) == 'pet owner'
-    ).order_by(User.name).all()
-
-    if request.method == 'POST':
-        validate_planner_csrf()
-        name = request.form.get('name', '').strip()
-        species = request.form.get('species', '').strip()
-        breed = request.form.get('breed', '').strip()
-        owner_id_value = request.form.get('owner_id', '').strip()
-        raw_age = request.form.get('age_months', '').strip()
-        errors = []
-
-        if not name or len(name) > 100:
-            errors.append('Enter a pet name of 1-100 characters.')
-        if species not in PET_SPECIES:
-            errors.append('Choose a supported animal species.')
-        if len(breed) > 100:
-            errors.append('Breed must be 100 characters or fewer.')
-        try:
-            owner = User.query.filter_by(id=int(owner_id_value)).first()
-            if owner is None or owner.role.lower() != 'pet owner':
-                errors.append('Choose a valid Pet Owner ID.')
-        except ValueError:
-            owner = None
-            errors.append('Enter a valid Pet Owner ID.')
-        try:
-            age_months = int(raw_age)
-            if age_months < 0 or age_months > 600:
-                errors.append('Age must be between 0 and 600 months.')
-        except ValueError:
-            age_months = None
-            errors.append('Enter the pet age as a whole number of months.')
-
-        if errors:
-            for error in errors:
-                flash(error, 'danger')
-            return render_template(
-                'pet_edit.html',
-                pet=pet,
-                current_age=current_age_months(pet),
-                owners=owners,
-                species_options=PET_SPECIES,
-                csrf_token=get_planner_csrf_token(),
-                values=request.form,
-            ), 400
-
-        pet.name = name
-        pet.species = species
-        pet.breed = breed or None
-        # Re-recording an unchanged age would shift the vaccine dates.
-        if age_months != current_age_months(pet):
-            pet.age_months = age_months
-            pet.age_recorded_on = date.today()
-        pet.owner_id = owner.id
-        pet.owner_name = owner.name
-        pet.owner_phone = owner.phone or ''
-        db.session.commit()
-        flash(f'{pet.name} details were updated.', 'success')
-        return redirect(url_for('pet_list', owner_id=owner.id))
-
-    return render_template(
-        'pet_edit.html',
-        pet=pet,
-        current_age=current_age_months(pet),
-        owners=owners,
-        species_options=PET_SPECIES,
-        csrf_token=get_planner_csrf_token(),
-        values={},
-    )
 
 
 @app.route('/planner')
@@ -845,6 +847,8 @@ def update_planner_profile(pet_id):
     else:
         profile.next_vet_visit = None
 
+    # Keep the pet record in step with the planner profile.
+    pet.gender, pet.weight = profile.sex, profile.weight_kg
     db.session.commit()
     flash('Pet planner profile saved.', 'success')
     return redirect(url_for('planner', pet_id=pet.id))
@@ -903,8 +907,59 @@ def record_vaccination(pet_id):
 
     return redirect(url_for('planner', pet_id=pet.id))
 
+
+# ==================== FLOATING AI CARE ASSISTANT API ====================
+
+@app.route('/api/ai-assistant', methods=['POST'])
+@login_required
+def ai_assistant():
+    data = request.get_json()
+    user_message = data.get('message', '').strip()
+    if not user_message:
+        return jsonify({'reply': 'Please enter a question about pet care or symptoms.'}), 400
+
+    if GEMINI_API_KEY == "YOUR_GEMINI_API_KEY":
+        pets_count = Pet.query.count()
+        return jsonify({
+            'reply': f"AI Assistant is active! Currently {pets_count} pets are registered in the system. Add your GEMINI_API_KEY in app.py for live AI advice."
+        })
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+    payload = {
+        "contents": [{
+            "parts": [{
+                "text": (
+                    "You are the Happy Pets Clinic AI Care Assistant. Provide concise, friendly veterinary care "
+                    "and registration guidance for clinic staff and doctors.\n\n"
+                    f"User Question: {user_message}"
+                )
+            }]
+        }]
+    }
+    try:
+        res = requests.post(url, json=payload, timeout=15)
+        result = res.json()
+        return jsonify({'reply': result['candidates'][0]['content']['parts'][0]['text']})
+    except Exception:
+        return jsonify({'reply': 'AI Assistant is temporarily unavailable.'}), 500
+
+# ==================== SEED SAMPLE PETS ====================
+
+def seed_pets():
+    if not Pet.query.first():
+        pets = [
+            Pet(pet_code='PT-001', name='Tommy', species='Dog', breed='Golden Retriever', age_months=24, gender='Male', owner_name='Kamal', owner_phone='0771234567', status='Active'),
+            Pet(pet_code='PT-002', name='Milo', species='Cat', breed='Persian', age_months=12, gender='Male', owner_name='Nimal', owner_phone='0712345678', status='Active'),
+            Pet(pet_code='PT-003', name='Bruno', species='Dog', breed='Labrador', age_months=36, gender='Male', owner_name='Amal', owner_phone='0763456789', status='Active'),
+            Pet(pet_code='PT-004', name='Luna', species='Cat', breed='Siamese', age_months=8, gender='Female', owner_name='Rashmi', owner_phone='0754567890', status='Active'),
+            Pet(pet_code='PT-005', name='Buddy', species='Dog', breed='Beagle', age_months=48, gender='Male', owner_name='Saman', owner_phone='0725678901', status='Inactive'),
+        ]
+        db.session.add_all(pets)
+        db.session.commit()
+
 if __name__ == '__main__':
     with app.app_context():
         db.create_all()
         migrate_database_schema()
+        seed_pets()
     app.run(debug=True)
