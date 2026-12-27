@@ -200,33 +200,7 @@
         {% block content %}{% endblock %}
     </main>
 
-    <!-- Floating AI Care Assistant Widget -->
-    <div class="ai-widget-container">
-        <div class="ai-chat-card" id="aiChatCard">
-            <div class="ai-chat-header">
-                <div class="d-flex align-items-center gap-2">
-                    <i class="bi bi-robot fs-5"></i>
-                    <div>
-                        <div class="fw-bold small lh-1">AI Care Assistant</div>
-                        <small class="text-white-50" style="font-size: 11px;">● Online • Gemini Powered</small>
-                    </div>
-                </div>
-                <button type="button" class="btn-close btn-close-white btn-sm" id="closeAiChat"></button>
-            </div>
-            <div class="ai-chat-body" id="aiChatMessages">
-                <div class="msg-bot">Hello! How can I assist with pet registrations, breed care, or diet plans today?</div>
-            </div>
-            <div class="p-2 bg-white border-top d-flex gap-2">
-                <input type="text" id="aiUserInput" class="form-control form-control-sm rounded-pill" placeholder="Ask AI Care Assistant...">
-                <button type="button" id="sendAiBtn" class="btn btn-danger btn-sm rounded-circle" style="width: 34px; height: 34px; background-color: #E11D48;">
-                    <i class="bi bi-send-fill"></i>
-                </button>
-            </div>
-        </div>
-        <button type="button" class="ai-trigger-btn" id="toggleAiChat" title="Open AI Care Assistant">
-            <i class="bi bi-robot"></i>
-        </button>
-    </div>
+   
     {% else %}
         <!-- Login, Register & Dashboard render untouched -->
         {{ self.content() }}

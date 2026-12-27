@@ -60,7 +60,8 @@ class Pet(db.Model):
             'age_months': self.calculate_age_months(),
             'gender': self.gender or 'Male',
             'weight': self.weight or '',
-            'owner_name': self.owner_name,
+           'owner_name': self.owner_name,
+            'owner_nic': self.owner_nic or '',
             'owner_phone': self.owner_phone or '',
             'preferred_vet': self.preferred_vet or '',
             'status': self.status or 'Active'
