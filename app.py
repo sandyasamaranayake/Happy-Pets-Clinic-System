@@ -1,4 +1,8 @@
+﻿import os
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
 import requests
 from datetime import datetime, date
 from flask import Flask, render_template, redirect, url_for, request, jsonify, flash
