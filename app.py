@@ -1,24 +1,23 @@
 ﻿import os
-import os
-from dotenv import load_dotenv
-
-load_dotenv()
-import requests
 from datetime import datetime, date
+from dotenv import load_dotenv
+import requests
 from flask import Flask, render_template, redirect, url_for, request, jsonify, flash
 from flask_login import LoginManager, login_required
+from werkzeug.security import generate_password_hash
 from models import db, User, Pet
-from sqlalchemy import or_
 from auth.routes import auth_bp
 from ai_assistant import ai_bp
+from settings import settings_bp  
+
+load_dotenv()
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'happy_pets_secret_key_123'
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'happy_pets_secret_key_123')
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///happypets.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
-# Optional Gemini API Key for Floating AI Care Assistant
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "YOUR_GEMINI_API_KEY")
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', 'YOUR_GEMINI_API_KEY')
 
 db.init_app(app)
 
@@ -28,11 +27,11 @@ login_manager.init_app(app)
 
 @login_manager.user_loader
 def load_user(user_id):
-    return User.query.get(int(user_id))
+    return db.session.get(User, int(user_id))
 
-# Register Authentication Blueprint (Leader's Module - Untouched)
 app.register_blueprint(auth_bp)
 app.register_blueprint(ai_bp)
+app.register_blueprint(settings_bp)  
 
 @app.route('/')
 def index():
@@ -43,7 +42,11 @@ def index():
 def dashboard():
     return render_template('dashboard.html', active_page='dashboard')
 
-# ==================== YOUR MODULE: PET RECORDS & REGISTRATION ====================
+@app.route('/planner')
+@login_required
+def planner():
+    pets = Pet.query.order_by(Pet.id.asc()).all()
+    return render_template('vaccine_planner.html', active_page='planner', pets=pets)
 
 @app.route('/pet-list')
 @login_required
@@ -92,13 +95,10 @@ def register_pet():
 
         db.session.add(new_pet)
         db.session.commit()
-
         flash(f"Successfully registered {new_pet.name} ({pet_code})!", "success")
         return redirect(url_for('register_pet'))
 
     return render_template('RegisterNewPet.html', active_page='register_pet')
-
-# ==================== AJAX REST APIs FOR PET LIST ====================
 
 @app.route('/api/pets', methods=['GET'])
 @login_required
@@ -146,7 +146,7 @@ def get_pets():
 @app.route('/api/pets', methods=['POST'])
 @login_required
 def create_pet():
-    data = request.get_json()
+    data = request.get_json() or {}
     last_pet = Pet.query.order_by(Pet.id.desc()).first()
     next_num = (last_pet.id + 1) if last_pet else 1
 
@@ -172,7 +172,7 @@ def update_pet(pet_id):
     if not pet:
         return jsonify({'error': 'Pet not found'}), 404
 
-    data = request.get_json()
+    data = request.get_json() or {}
     pet.name = data.get('name', pet.name)
     pet.species = data.get('pet_type', pet.species)
     pet.breed = data.get('breed', pet.breed)
@@ -196,12 +196,10 @@ def delete_pet(pet_id):
     db.session.commit()
     return jsonify({'message': 'Deleted'})
 
-# ==================== FLOATING AI CARE ASSISTANT API ====================
-
 @app.route('/api/ai-assistant', methods=['POST'])
 @login_required
 def ai_assistant():
-    data = request.get_json()
+    data = request.get_json() or {}
     user_message = data.get('message', '').strip()
     if not user_message:
         return jsonify({'reply': 'Please enter a question about pet care or symptoms.'}), 400
@@ -209,7 +207,7 @@ def ai_assistant():
     if GEMINI_API_KEY == "YOUR_GEMINI_API_KEY":
         pets_count = Pet.query.count()
         return jsonify({
-            'reply': f"AI Assistant is active! Currently {pets_count} pets are registered in the system. Add your GEMINI_API_KEY in app.py for live AI advice."
+            'reply': f"AI Assistant is active! Currently {pets_count} pets are registered in the system. Add your GEMINI_API_KEY in .env for live AI advice."
         })
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
@@ -231,7 +229,21 @@ def ai_assistant():
     except Exception:
         return jsonify({'reply': 'AI Assistant is temporarily unavailable.'}), 500
 
-# ==================== SEED SAMPLE PETS ====================
+def seed_users():
+    defaults = [
+        ('Dr. Udayakantha', 'doctor', 'Doctor'),
+        ('Clinic Staff', 'staff', 'Staff'),
+        ('Kamal Perera', 'owner', 'Pet Owner'),
+    ]
+    for name, username, role in defaults:
+        if not User.query.filter_by(username=username).first():
+            db.session.add(User(
+                name=name,
+                username=username,
+                password=generate_password_hash('1234'),
+                role=role
+            ))
+    db.session.commit()
 
 def seed_pets():
     if not Pet.query.first():
@@ -248,166 +260,6 @@ def seed_pets():
 if __name__ == '__main__':
     with app.app_context():
         db.create_all()
-    app.run(debug=True)
-
-
-
-    from werkzeug.security import generate_password_hash
-from models import db, User
-
-with app.app_context():
-    db.create_all()
-    
-    # 1. Doctor Account
-    if not User.query.filter_by(email='doctor@clinic.com').first():
-        doc = User(
-            username='Dr. Udayakantha',
-            email='doctor@clinic.com',
-            password=generate_password_hash('1234'),
-            role='Doctor'
-        )
-        db.session.add(doc)
-        
-    # 2. Staff Account
-    if not User.query.filter_by(email='staff@clinic.com').first():
-        staff = User(
-            username='Clinic Staff',
-            email='staff@clinic.com',
-            password=generate_password_hash('1234'),
-            role='Staff'
-        )
-        db.session.add(staff)
-
-    # 3. Pet Owner Account
-    if not User.query.filter_by(email='owner@clinic.com').first():
-        owner = User(
-            username='Kamal Perera',
-            email='owner@clinic.com',
-            password=generate_password_hash('1234'),
-            role='Pet Owner'
-        )
-        db.session.add(owner)
-        
-    db.session.commit()
-
-
-
-def seed_users():
-    from werkzeug.security import generate_password_hash
-
-    if not User.query.filter_by(email='doctor@clinic.com').first():
-        db.session.add(User(
-            username='Dr. Udayakantha',
-            email='doctor@clinic.com',
-            password=generate_password_hash('1234'),
-            role='Doctor'
-        ))
-
-    if not User.query.filter_by(email='staff@clinic.com').first():
-        db.session.add(User(
-            username='Clinic Staff',
-            email='staff@clinic.com',
-            password=generate_password_hash('1234'),
-            role='Staff'
-        ))
-
-    if not User.query.filter_by(email='owner@clinic.com').first():
-        db.session.add(User(
-            username='Kamal Perera',
-            email='owner@clinic.com',
-            password=generate_password_hash('1234'),
-            role='Pet Owner'
-        ))
-
-    db.session.commit()
-
-if __name__ == '__main__':
-    with app.app_context():
-        db.create_all()
         seed_users()
         seed_pets()
     app.run(debug=True)
-from flask import Flask, render_template, redirect, url_for
-from flask_login import LoginManager, login_required
-from models import db, User
-from auth.routes import auth_bp
-from ai_assistant import ai_bp  # Dilshan - AI Care Assistant (HP-9, HP-10)
-from settings import settings_bp  # Dilshan - Account Settings (HP-11, HP-12)
-
-app = Flask(__name__)
-app.config['SECRET_KEY'] = 'happy_pets_secret_key_123'
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///happypets.db'
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-
-db.init_app(app)
-
-login_manager = LoginManager()
-login_manager.login_view = 'auth.login'
-login_manager.init_app(app)
-
-@login_manager.user_loader
-def load_user(user_id):
-    return User.query.get(int(user_id))
-
-# Register Authentication Blueprint
-app.register_blueprint(auth_bp)
-
-# Register AI Care Assistant Blueprint
-app.register_blueprint(ai_bp)
-
-# Register Account Settings Blueprint
-app.register_blueprint(settings_bp)
-
-@app.route('/')
-def index():
-    return redirect(url_for('auth.login'))
-
-@app.route('/dashboard')
-@login_required
-def dashboard():
-    return render_template('dashboard.html')
-
-if __name__ == '__main__':
-    with app.app_context():
-        db.create_all()
-    app.run(debug=True)
-
-
-
-    from werkzeug.security import generate_password_hash
-from models import db, User
-
-with app.app_context():
-    db.create_all()
-    
-    # 1. Doctor Account
-    if not User.query.filter_by(email='doctor@clinic.com').first():
-        doc = User(
-            username='Dr. Udayakantha',
-            email='doctor@clinic.com',
-            password=generate_password_hash('1234'),
-            role='Doctor'
-        )
-        db.session.add(doc)
-        
-    # 2. Staff Account
-    if not User.query.filter_by(email='staff@clinic.com').first():
-        staff = User(
-            username='Clinic Staff',
-            email='staff@clinic.com',
-            password=generate_password_hash('1234'),
-            role='Staff'
-        )
-        db.session.add(staff)
-
-    # 3. Pet Owner Account
-    if not User.query.filter_by(email='owner@clinic.com').first():
-        owner = User(
-            username='Kamal Perera',
-            email='owner@clinic.com',
-            password=generate_password_hash('1234'),
-            role='Pet Owner'
-        )
-        db.session.add(owner)
-        
-    db.session.commit()

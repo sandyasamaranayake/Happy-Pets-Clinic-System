@@ -19,9 +19,16 @@ def settings_page():
             if not name:
                 flash("Name cannot be empty.", "danger")
             else:
-                current_user.name = name
-                current_user.phone = request.form.get("phone", "").strip()
-                current_user.address = request.form.get("address", "").strip()
+                if hasattr(current_user, "name"):
+                    current_user.name = name
+                elif hasattr(current_user, "username"):
+                    current_user.username = name
+
+                if hasattr(current_user, "phone"):
+                    current_user.phone = request.form.get("phone", "").strip()
+                if hasattr(current_user, "address"):
+                    current_user.address = request.form.get("address", "").strip()
+
                 db.session.commit()
                 flash("Profile updated successfully.", "success")
 
@@ -41,6 +48,9 @@ def settings_page():
                 current_user.password = generate_password_hash(new_pw)
                 db.session.commit()
                 flash("Password changed successfully.", "success")
+
+        else:
+            flash("Invalid settings action.", "warning")
 
         # Redirect so refreshing the page does not submit the form again
         return redirect(url_for("settings.settings_page"))
