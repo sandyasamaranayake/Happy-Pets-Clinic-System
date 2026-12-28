@@ -1,0 +1,38 @@
+{# Pet picker and the profile card. Needs page_title. #}
+{% set species = pet.species|lower %}
+{% set pet_icon = {'dog': 'fa-dog', 'cat': 'fa-cat', 'cow': 'fa-cow', 'horse': 'fa-horse', 'bird': 'fa-dove'}.get(species, 'fa-paw') %}
+{% if pets|length > 1 %}
+    <form class="pet-picker" method="get" action="{{ url_for(request.endpoint) }}">
+        <label for="pet-select">Show</label>
+        <select id="pet-select" name="pet_id">
+            {% for available_pet in pets %}
+                <option value="{{ available_pet.id }}" {% if available_pet.id == pet.id %}selected{% endif %}>
+                    {{ available_pet.name }} — {{ available_pet.species }}
+                </option>
+            {% endfor %}
+        </select>
+        <button class="small-button" type="submit">View pet</button>
+    </form>
+{% endif %}
+
+<h1 class="page-title">{{ page_title }}</h1>
+<section class="pet-summary" aria-labelledby="pet-name">
+    <div class="pet-identity">
+        <div class="pet-avatar" aria-hidden="true"><i class="fa-solid {{ pet_icon }}"></i></div>
+        <div>
+            <h2 id="pet-name">{{ pet.name }}</h2>
+            <p>
+                {{ pet.species }} <span aria-hidden="true">•</span>
+                {{ pet.calculate_age_months() }} Months
+                {% if pet.breed %}<span aria-hidden="true">•</span> {{ pet.breed }}{% endif %}
+                {% if profile and profile.sex and profile.sex != 'Unknown' %}<span aria-hidden="true">•</span> {{ profile.sex }}{% endif %}
+            </p>
+            <p class="pet-owner">Owner: {{ pet.owner.name if pet.owner else pet.owner_name }} (ID #{{ pet.owner_id }})</p>
+        </div>
+    </div>
+    <dl class="pet-metrics">
+        <div><dt>Weight</dt><dd>{% if profile and profile.weight_kg %}{{ '%.1f'|format(profile.weight_kg) }} kg{% else %}Not recorded{% endif %}</dd></div>
+        <div><dt>Temperature</dt><dd>{% if profile and profile.temperature_c %}{{ '%.1f'|format(profile.temperature_c) }} °C{% else %}Not recorded{% endif %}</dd></div>
+        <div><dt>Next Vet Visit</dt><dd class="next-visit">{{ next_visit_text }}</dd></div>
+    </dl>
+</section>

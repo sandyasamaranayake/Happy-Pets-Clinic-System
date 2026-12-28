@@ -124,3 +124,23 @@ class VaccinationRecord(db.Model):
             name='uq_pet_vaccine_administered_on',
         ),
     )
+
+
+class HealthRecord(db.Model):
+    """One clinic visit with the doctor's note."""
+    id = db.Column(db.Integer, primary_key=True)
+    pet_id = db.Column(db.Integer, db.ForeignKey('pet.id'), nullable=False, index=True)
+    visited_on = db.Column(db.Date, nullable=False, default=date.today)
+    reason = db.Column(db.String(200), nullable=False)
+    diagnosis = db.Column(db.Text)
+    treatment = db.Column(db.Text)
+    doctor_note = db.Column(db.Text)
+    recorded_by_user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    created_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    pet = db.relationship('Pet', backref=db.backref('health_records', lazy=True))
+    recorded_by = db.relationship('User')

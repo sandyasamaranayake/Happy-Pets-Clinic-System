@@ -1,0 +1,62 @@
+{# Messages, owner search and the owners found. The search stays on the current page. #}
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+        <div class="planner-messages">
+            {% for category, message in messages %}
+                <div class="planner-message message-{{ category }}" role="status">{{ message }}</div>
+            {% endfor %}
+        </div>
+    {% endif %}
+{% endwith %}
+
+<form class="owner-search" method="get" action="{{ url_for(request.endpoint) }}">
+    <small class="signed-in-as"><i class="fa-solid fa-user" aria-hidden="true"></i> Logged in as {{ current_user.name }} ({{ current_user.username }}, {{ current_user.role }})</small>
+    {% if current_owner_id %}
+        <label for="planner-owner-id">Your Pet Owner ID</label>
+        <div>
+            <input id="planner-owner-id" name="owner_id" type="number"
+                   value="{{ current_owner_id }}" readonly aria-readonly="true">
+            <button class="small-button" type="submit">Show my pets</button>
+        </div>
+    {% else %}
+        <label for="planner-owner-search">Search by Pet Owner ID, NIC, name or username</label>
+        <div>
+            <input id="planner-owner-search" name="owner_query" type="search"
+                   value="{{ owner_query or owner_id_value }}"
+                   placeholder="Enter Owner ID, NIC, name or username">
+            <button class="small-button" type="submit">Search owners</button>
+        </div>
+    {% endif %}
+</form>
+
+{% if can_edit_planner and owners %}
+    <details class="owner-directory" {% if not pet or owners|length > 1 %}open{% endif %}>
+    <summary>Pet owners found ({{ owners|length }})</summary>
+    <div class="table-wrap">
+        <table class="vaccine-table pet-list-table owner-directory-table">
+            <thead>
+                <tr><th scope="col">Pet Owner</th><th scope="col">Username</th><th scope="col">NIC</th><th scope="col">Owner ID</th><th scope="col">Action</th></tr>
+            </thead>
+            <tbody>
+                {% for matching_owner in owners %}
+                    <tr {% if pet and matching_owner.id == pet.owner_id %}class="selected-owner"{% endif %}>
+                        <td>{{ matching_owner.name }}</td>
+                        <td>{{ matching_owner.username }}</td>
+                        <td>{{ matching_owner.nic or '-' }}</td>
+                        <td>#{{ matching_owner.id }}</td>
+                        <td>
+                            <a class="small-button" href="{{ url_for(request.endpoint, owner_id=matching_owner.id, owner_query=owner_query) }}">View pets</a>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    </details>
+{% endif %}
+
+{% if owner_search_error %}
+    <p class="empty-note list-feedback" role="status">{{ owner_search_error }}</p>
+{% elif can_edit_planner and owner_query and owners and not pet %}
+    <p class="empty-note list-feedback">Select an owner above to view their pets. Owner IDs distinguish people with the same name.</p>
+{% endif %}

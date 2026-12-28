@@ -14,10 +14,10 @@ from flask_login import LoginManager, current_user, login_required
 from sqlalchemy import inspect, text
 from werkzeug.security import generate_password_hash
 from werkzeug.utils import secure_filename
-from models import db, Pet, PetPlannerProfile, User, VaccinationRecord
+from models import db, HealthRecord, Pet, PetPlannerProfile, User, VaccinationRecord
 from ai_assistant import ai_bp
 from auth.routes import auth_bp
-from planner_report import build_planner_report
+from planner_report import build_health_report, build_planner_report
 from settings import settings_bp
 
 load_dotenv()
@@ -149,6 +149,8 @@ VACCINE_SCHEDULES = {
         ('fowl_cholera', 'Fowl cholera', 56, '8-12 weeks', None, 'Species and local flock program apply.'),
     ],
 }
+
+VACCINE_NAMES = {rule[0]: rule[1] for rules in VACCINE_SCHEDULES.values() for rule in rules}
 
 
 def require_clinic_role():
@@ -640,9 +642,9 @@ def delete_pet(pet_id):
     pet = db.session.get(Pet, pet_id)
     if not pet:
         return jsonify({'error': 'Pet not found'}), 404
-    if pet.vaccination_records:
+    if pet.vaccination_records or pet.health_records:
         return jsonify({
-            'error': f'{pet.name} has vaccination records, so it cannot be deleted. Set its status to Inactive instead.',
+            'error': f'{pet.name} has vaccination or health records, so it cannot be deleted. Set its status to Inactive instead.',
         }), 409
 
     if pet.planner_profile:
@@ -672,9 +674,12 @@ def search_pet_owners(query=''):
     return owner_query.order_by(User.name, User.id).all()
 
 
-@app.route('/planner')
-@login_required
-def planner():
+def select_owner_and_pet():
+    """Read the owner search and chosen pet from the address.
+
+    Returns the values that the planner, health records and reports pages share.
+    Pet owners only ever get their own pets.
+    """
     if current_user.role.lower() not in CLINIC_ROLES | {'pet owner'}:
         abort(403)
     requested_pet_id = request.args.get('pet_id')
@@ -741,6 +746,39 @@ def planner():
             selected_pet = pets[0]
 
     profile = selected_pet.planner_profile if selected_pet else None
+    next_visit_text = 'Not recorded'
+    if profile and profile.next_vet_visit:
+        days_until_visit = (profile.next_vet_visit - date.today()).days
+        visit_date = profile.next_vet_visit.strftime('%b %d')
+        if days_until_visit > 0:
+            next_visit_text = f'{visit_date} (in {days_until_visit} days)'
+        elif days_until_visit == 0:
+            next_visit_text = f'{visit_date} (today)'
+        else:
+            next_visit_text = f'{visit_date} ({abs(days_until_visit)} days ago)'
+
+    is_owner = current_user.role.lower() == 'pet owner'
+    return {
+        'pets': pets,
+        'owners': owners,
+        'owner_query': owner_query,
+        'owner_id_value': owner_id_value,
+        'owner_search_error': owner_search_error,
+        'pet': selected_pet,
+        'profile': profile,
+        'next_visit_text': next_visit_text,
+        'can_edit_planner': not is_owner,
+        'current_owner_id': current_user.id if is_owner else None,
+        'csrf_token': get_planner_csrf_token(),
+        'today': date.today().isoformat(),
+    }
+
+
+@app.route('/planner')
+@login_required
+def planner():
+    shared = select_owner_and_pet()
+    selected_pet = shared['pet']
     vaccine_schedule, schedule_note = (
         vaccine_schedule_for_pet(selected_pet) if selected_pet else ([], None)
     )
@@ -757,36 +795,14 @@ def planner():
 
     meal_plan = meal_plan_for_pet(selected_pet) if selected_pet else None
 
-    next_visit_text = 'Not recorded'
-    if profile and profile.next_vet_visit:
-        days_until_visit = (profile.next_vet_visit - date.today()).days
-        visit_date = profile.next_vet_visit.strftime('%b %d')
-        if days_until_visit > 0:
-            next_visit_text = f'{visit_date} (in {days_until_visit} days)'
-        elif days_until_visit == 0:
-            next_visit_text = f'{visit_date} (today)'
-        else:
-            next_visit_text = f'{visit_date} ({abs(days_until_visit)} days ago)'
-
     return render_template(
         'vaccine_planner.html',
-            pets=pets,
-            owners=owners,
-            owner_query=owner_query,
-        owner_id_value=owner_id_value,
-        owner_search_error=owner_search_error,
-        pet=selected_pet,
-        profile=profile,
-        can_edit_planner=current_user.role.lower() in CLINIC_ROLES,
-        current_owner_id=current_user.id if current_user.role.lower() == 'pet owner' else None,
+        **shared,
         vaccine_schedule=vaccine_schedule,
         schedule_note=schedule_note,
         next_vaccine=next_vaccine,
         reminders=reminders,
         meal_plan=meal_plan,
-        next_visit_text=next_visit_text,
-        csrf_token=get_planner_csrf_token(),
-        today=date.today().isoformat(),
         min_next_due=(date.today() + timedelta(days=1)).isoformat(),
     )
 
@@ -822,20 +838,24 @@ def download_planner_report(pet_id):
         abort(403)
     pet = get_planner_pet_or_404(pet_id)
     schedule, schedule_note = vaccine_schedule_for_pet(pet)
-    records = (
+    meal_plan = meal_plan_for_pet(pet)
+    return pdf_download(build_planner_report(
+        pet, meal_plan['age_months'], schedule, schedule_note, vaccinations_given(pet), VACCINE_NAMES, meal_plan,
+    ), f'vaccine-meal-report-{pet.name}-{pet.id}.pdf')
+
+
+def vaccinations_given(pet):
+    return (
         VaccinationRecord.query
         .filter_by(pet_id=pet.id)
         .order_by(VaccinationRecord.administered_on.desc(), VaccinationRecord.id.desc())
         .all()
     )
-    vaccine_names = {
-        rule[0]: rule[1] for rules in VACCINE_SCHEDULES.values() for rule in rules
-    }
-    meal_plan = meal_plan_for_pet(pet)
-    response = make_response(build_planner_report(
-        pet, meal_plan['age_months'], schedule, schedule_note, records, vaccine_names, meal_plan,
-    ))
-    file_name = secure_filename(f'vaccine-meal-report-{pet.name}-{pet.id}.pdf')
+
+
+def pdf_download(pdf_bytes, file_name):
+    response = make_response(pdf_bytes)
+    file_name = secure_filename(file_name)
     response.headers['Content-Type'] = 'application/pdf'
     response.headers['Content-Disposition'] = f'attachment; filename="{file_name}"'
     response.headers['Cache-Control'] = 'private, no-store'
@@ -945,6 +965,113 @@ def record_vaccination(pet_id):
         flash('That vaccination is already recorded for this date.', 'info')
 
     return redirect(url_for('planner', pet_id=pet.id))
+
+
+# ==================== HEALTH RECORDS & REPORTS ====================
+
+HEALTH_NOTE_FIELDS = [
+    ('diagnosis', 'Diagnosis'), ('treatment', 'Treatment / medicine'), ('doctor_note', "Doctor's note"),
+]
+
+
+def health_details(pet):
+    """The registration details shown on the health record page and PDF."""
+    owner, profile = pet.owner, pet.planner_profile
+    weight = profile.weight_kg if profile else pet.weight
+    return [
+        ('Pet', pet.name), ('Pet code', pet.pet_code),
+        ('Type', pet.species), ('Breed', pet.breed),
+        ('Age', f'{pet.calculate_age_months()} months'), ('Date of birth', pet.dob),
+        ('Gender', (profile.sex if profile else None) or pet.gender), ('Weight', f'{weight:.1f} kg' if weight else None),
+        ('Color / markings', pet.color_markings), ('Preferred vet', pet.preferred_vet),
+        ('Owner', owner.name if owner else pet.owner_name), ('Owner ID', f'#{pet.owner_id}' if pet.owner_id else None),
+        ('Phone', (owner.phone if owner else None) or pet.owner_phone), ('Emergency contact', pet.emergency_contact),
+        ('Email', pet.email), ('Address', (owner.address if owner else None) or pet.address),
+    ]
+
+
+def health_visits(pet):
+    return (
+        HealthRecord.query
+        .filter_by(pet_id=pet.id)
+        .order_by(HealthRecord.visited_on.desc(), HealthRecord.id.desc())
+        .all()
+    )
+
+
+@app.route('/health-records')
+@login_required
+def health_records():
+    shared = select_owner_and_pet()
+    pet = shared['pet']
+    return render_template(
+        'health_records.html',
+        **shared,
+        pet_details=health_details(pet) if pet else [],
+        visits=health_visits(pet) if pet else [],
+        note_fields=HEALTH_NOTE_FIELDS,
+        vaccinations=vaccinations_given(pet) if pet else [],
+        vaccine_names=VACCINE_NAMES,
+    )
+
+
+@app.route('/health-records/pets/<int:pet_id>', methods=['POST'])
+@login_required
+def save_health_record(pet_id):
+    """Add a visit, or change the visit named by record_id."""
+    require_clinic_role()
+    validate_planner_csrf()
+    pet = get_planner_pet_or_404(pet_id)
+    page = redirect(url_for('health_records', pet_id=pet.id))
+
+    record = HealthRecord(pet_id=pet.id, recorded_by_user_id=current_user.id)
+    if request.form.get('record_id'):
+        record = HealthRecord.query.filter_by(id=request.form.get('record_id', type=int), pet_id=pet.id).first()
+        if record is None:
+            abort(404)
+
+    try:
+        visited_on = date.fromisoformat(request.form.get('visited_on', ''))
+    except ValueError:
+        visited_on = None
+    reason = request.form.get('reason', '').strip()
+    notes = {field: request.form.get(field, '').strip() for field, _ in HEALTH_NOTE_FIELDS}
+    if visited_on is None or visited_on > date.today():
+        flash('Enter a valid visit date that is not in the future.', 'danger')
+        return page
+    if not reason or len(reason) > 200:
+        flash('Enter the reason for the visit (up to 200 characters).', 'danger')
+        return page
+    # Browsers send each new line as two characters.
+    notes = {field: value.replace('\r\n', '\n') for field, value in notes.items()}
+    if any(len(value) > 2000 for value in notes.values()):
+        flash('Each note can have up to 2000 characters.', 'danger')
+        return page
+
+    record.visited_on, record.reason = visited_on, reason
+    for field, value in notes.items():
+        setattr(record, field, value or None)
+    db.session.add(record)
+    db.session.commit()
+    flash('Health record saved.', 'success')
+    return page
+
+
+@app.route('/health-records/pets/<int:pet_id>/report.pdf')
+@login_required
+def download_health_report(pet_id):
+    if current_user.role.lower() not in CLINIC_ROLES | {'pet owner'}:
+        abort(403)
+    pet = get_planner_pet_or_404(pet_id)
+    return pdf_download(build_health_report(
+        health_details(pet), health_visits(pet), HEALTH_NOTE_FIELDS, vaccinations_given(pet), VACCINE_NAMES,
+    ), f'health-record-{pet.name}-{pet.id}.pdf')
+
+
+@app.route('/reports')
+@login_required
+def reports():
+    return render_template('reports.html', **select_owner_and_pet())
 
 
 # ==================== FLOATING AI CARE ASSISTANT API ====================

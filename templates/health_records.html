@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+
+{% block title %}Health Records - Happy Pets Clinic{% endblock %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/vaccine_planner.css') }}">
+{% endblock %}
+
+{% macro visit_form(record) %}
+<form class="visit-form" method="post" action="{{ url_for('save_health_record', pet_id=pet.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if record %}<input type="hidden" name="record_id" value="{{ record.id }}">{% endif %}
+    <label>Visit date
+        <input type="date" name="visited_on" max="{{ today }}" value="{{ record.visited_on.isoformat() if record else today }}" required>
+    </label>
+    <label>Reason for visit
+        <input type="text" name="reason" maxlength="200" value="{{ record.reason if record else '' }}" required>
+    </label>
+    {% for field, label in note_fields %}
+        <label class="wide">{{ label }}
+            <textarea name="{{ field }}" rows="3" maxlength="2000">{{ (record[field] or '') if record else '' }}</textarea>
+        </label>
+    {% endfor %}
+    <div class="wide"><button class="small-button" type="submit">{{ 'Save changes' if record else 'Save record' }}</button></div>
+</form>
+{% endmacro %}
+
+{% block content %}
+<div class="planner-shell">
+    {% include 'partials/planner_sidebar.html' %}
+
+    <main class="planner-main">
+        <div class="planner-content">
+            {% include 'partials/owner_search.html' %}
+
+            {% if pet %}
+                {% set page_title = 'Health Records' %}
+                {% include 'partials/pet_summary.html' %}
+
+                <div class="report-actions">
+                    <a class="small-button" href="{{ url_for('download_health_report', pet_id=pet.id) }}">
+                        <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Download health record (PDF)
+                    </a>
+                </div>
+
+                <section class="planner-card" aria-labelledby="details-title">
+                    <h2 id="details-title">Pet and Owner Details</h2>
+                    <dl class="detail-list">
+                        {% for label, value in pet_details %}
+                            <div><dt>{{ label }}</dt><dd>{{ value or '-' }}</dd></div>
+                        {% endfor %}
+                    </dl>
+                </section>
+
+                <section class="planner-card" aria-labelledby="visits-title">
+                    <h2 id="visits-title">Clinic Visits and Doctor's Notes</h2>
+                    {% if can_edit_planner %}
+                        <details class="visit-editor" {% if not visits %}open{% endif %}>
+                            <summary>Add a visit</summary>
+                            {{ visit_form(none) }}
+                        </details>
+                    {% endif %}
+                    {% for record in visits %}
+                        <article class="visit">
+                            <h3>{{ record.visited_on.strftime('%b %d, %Y') }} — {{ record.reason }}</h3>
+                            <dl>
+                                {% for field, label in note_fields if record[field] %}
+                                    <dt>{{ label }}</dt><dd>{{ record[field] }}</dd>
+                                {% endfor %}
+                            </dl>
+                            <small>Recorded by {{ record.recorded_by.name if record.recorded_by else '-' }}</small>
+                            {% if can_edit_planner %}
+                                <details class="visit-editor">
+                                    <summary>Edit</summary>
+                                    {{ visit_form(record) }}
+                                </details>
+                            {% endif %}
+                        </article>
+                    {% else %}
+                        <p class="empty-note">No clinic visits have been recorded yet.</p>
+                    {% endfor %}
+                </section>
+
+                <section class="planner-card" aria-labelledby="given-title">
+                    <h2 id="given-title">Vaccinations Given</h2>
+                    {% if vaccinations %}
+                        <div class="table-wrap">
+                            <table class="vaccine-table">
+                                <thead><tr><th scope="col">Date</th><th scope="col">Vaccine</th><th scope="col">Recorded by</th></tr></thead>
+                                <tbody>
+                                    {% for record in vaccinations %}
+                                        <tr>
+                                            <td>{{ record.administered_on.strftime('%b %d, %Y') }}</td>
+                                            <td>{{ vaccine_names.get(record.vaccine_code, record.vaccine_code) }}</td>
+                                            <td>{{ record.recorded_by.name if record.recorded_by else '-' }}</td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    {% else %}
+                        <p class="empty-note">No vaccinations have been recorded yet.</p>
+                    {% endif %}
+                </section>
+            {% else %}
+                {% include 'partials/no_pet.html' %}
+            {% endif %}
+        </div>
+    </main>
+</div>
+{% endblock %}

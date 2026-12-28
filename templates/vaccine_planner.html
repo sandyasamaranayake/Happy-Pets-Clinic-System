@@ -8,159 +8,17 @@
 
 {% block content %}
 <div class="planner-shell">
-    <aside class="planner-sidebar">
-        <div class="sidebar-top">
-            <a class="brand" href="{{ url_for('dashboard') }}">
-                <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-paw"></i></span>
-                <span><strong>Happy Pets Clinic</strong><small>Management System</small></span>
-            </a>
-            <input class="menu-toggle" id="menu-toggle" type="checkbox" aria-label="Show the menu">
-            <label class="menu-button" for="menu-toggle" aria-hidden="true"><i class="fa-solid fa-bars"></i></label>
-        </div>
-
-        <nav class="sidebar-nav" aria-label="Main navigation">
-            <a class="side-link" href="{{ url_for('dashboard') }}">
-                <i class="fa-solid fa-house" aria-hidden="true"></i><span>Dashboard</span>
-            </a>
-            <details class="side-group" open>
-                <summary class="side-link">
-                    <i class="fa-solid fa-paw" aria-hidden="true"></i><span>Pets</span>
-                    <i class="fa-solid fa-chevron-down side-chevron" aria-hidden="true"></i>
-                </summary>
-                {% if can_edit_planner %}
-                    <a class="side-link side-sublink" href="{{ url_for('register_pet') }}">Register Pet</a>
-                {% endif %}
-                <a class="side-link side-sublink is-active" href="{{ url_for('planner') }}" aria-current="page">Vaccine Planner</a>
-                <a class="side-link side-sublink" href="{{ url_for('planner', pet_id=pet.id if pet else none) }}#meal-plan">Diet Planner</a>
-            </details>
-            {% if can_edit_planner %}
-                <a class="side-link" href="{{ url_for('pet_list') }}">
-                    <i class="fa-solid fa-list" aria-hidden="true"></i><span>Pet List</span>
-                </a>
-            {% endif %}
-            <span class="side-link is-muted" aria-disabled="true" title="This page is not ready yet">
-                <i class="fa-solid fa-notes-medical" aria-hidden="true"></i><span>Health Records</span>
-            </span>
-            {% if pet %}
-                <a class="side-link" href="{{ url_for('download_planner_report', pet_id=pet.id) }}" title="Download {{ pet.name }}'s report (PDF)">
-                    <i class="fa-solid fa-chart-column" aria-hidden="true"></i><span>Reports</span>
-                </a>
-            {% else %}
-                <span class="side-link is-muted" aria-disabled="true" title="Choose a pet first">
-                    <i class="fa-solid fa-chart-column" aria-hidden="true"></i><span>Reports</span>
-                </span>
-            {% endif %}
-            <a class="side-link" href="{{ url_for('settings.settings_page') }}">
-                <i class="fa-solid fa-gear" aria-hidden="true"></i><span>Settings</span>
-            </a>
-            <a class="side-link" href="{{ url_for('auth.logout') }}">
-                <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>Logout</span>
-            </a>
-        </nav>
-    </aside>
+    {% include 'partials/planner_sidebar.html' %}
 
     <main class="planner-main">
         <div class="planner-content">
-            {% with messages = get_flashed_messages(with_categories=true) %}
-                {% if messages %}
-                    <div class="planner-messages">
-                        {% for category, message in messages %}
-                            <div class="planner-message message-{{ category }}" role="status">{{ message }}</div>
-                        {% endfor %}
-                    </div>
-                {% endif %}
-            {% endwith %}
-
-            <form class="owner-search" method="get" action="{{ url_for('planner') }}">
-                <small class="signed-in-as"><i class="fa-solid fa-user" aria-hidden="true"></i> Logged in as {{ current_user.name }} ({{ current_user.username }}, {{ current_user.role }})</small>
-                {% if current_owner_id %}
-                    <label for="planner-owner-id">Your Pet Owner ID</label>
-                    <div>
-                        <input id="planner-owner-id" name="owner_id" type="number"
-                               value="{{ current_owner_id }}" readonly aria-readonly="true">
-                        <button class="small-button" type="submit">Show my pets</button>
-                    </div>
-                {% else %}
-                    <label for="planner-owner-search">Search by Pet Owner ID, NIC, name or username</label>
-                    <div>
-                        <input id="planner-owner-search" name="owner_query" type="search"
-                               value="{{ owner_query or owner_id_value }}"
-                               placeholder="Enter Owner ID, NIC, name or username">
-                        <button class="small-button" type="submit">Search owners</button>
-                    </div>
-                {% endif %}
-            </form>
-
-            {% if can_edit_planner and owners %}
-                <details class="owner-directory" {% if not pet or owners|length > 1 %}open{% endif %}>
-                <summary>Pet owners found ({{ owners|length }})</summary>
-                <div class="table-wrap">
-                    <table class="vaccine-table pet-list-table owner-directory-table">
-                        <thead>
-                            <tr><th scope="col">Pet Owner</th><th scope="col">Username</th><th scope="col">NIC</th><th scope="col">Owner ID</th><th scope="col">Action</th></tr>
-                        </thead>
-                        <tbody>
-                            {% for matching_owner in owners %}
-                                <tr {% if pet and matching_owner.id == pet.owner_id %}class="selected-owner"{% endif %}>
-                                    <td>{{ matching_owner.name }}</td>
-                                    <td>{{ matching_owner.username }}</td>
-                                    <td>{{ matching_owner.nic or '-' }}</td>
-                                    <td>#{{ matching_owner.id }}</td>
-                                    <td>
-                                        <a class="small-button" href="{{ url_for('planner', owner_id=matching_owner.id, owner_query=owner_query) }}">View planner</a>
-                                    </td>
-                                </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                </details>
-            {% endif %}
-
-            {% if owner_search_error %}
-                <p class="empty-note list-feedback" role="status">{{ owner_search_error }}</p>
-            {% elif can_edit_planner and owner_query and owners and not pet %}
-                <p class="empty-note list-feedback">Select an owner above to view their pets. Owner IDs distinguish people with the same name.</p>
-            {% endif %}
+            {% include 'partials/owner_search.html' %}
 
             {% if pet %}
-                {% if pets|length > 1 %}
-                    <form class="pet-picker" method="get" action="{{ url_for('planner') }}">
-                        <label for="pet-select">Planner for</label>
-                        <select id="pet-select" name="pet_id">
-                            {% for available_pet in pets %}
-                                <option value="{{ available_pet.id }}" {% if available_pet.id == pet.id %}selected{% endif %}>
-                                    {{ available_pet.name }} — {{ available_pet.species }}
-                                </option>
-                            {% endfor %}
-                        </select>
-                        <button class="small-button" type="submit">View pet</button>
-                    </form>
-                {% endif %}
-
                 {% set species = pet.species|lower %}
                 {% set pet_icon = {'dog': 'fa-dog', 'cat': 'fa-cat', 'cow': 'fa-cow', 'horse': 'fa-horse', 'bird': 'fa-dove'}.get(species, 'fa-paw') %}
-                <h1 class="page-title">Pet Profile Summary</h1>
-                <section class="pet-summary" aria-labelledby="pet-name">
-                    <div class="pet-identity">
-                        <div class="pet-avatar" aria-hidden="true"><i class="fa-solid {{ pet_icon }}"></i></div>
-                        <div>
-                            <h2 id="pet-name">{{ pet.name }}</h2>
-                            <p>
-                                {{ pet.species }} <span aria-hidden="true">•</span>
-                                {{ meal_plan.age_months }} Months
-                                {% if pet.breed %}<span aria-hidden="true">•</span> {{ pet.breed }}{% endif %}
-                                {% if profile and profile.sex and profile.sex != 'Unknown' %}<span aria-hidden="true">•</span> {{ profile.sex }}{% endif %}
-                            </p>
-                            <p class="pet-owner">Owner: {{ pet.owner.name if pet.owner else pet.owner_name }} (ID #{{ pet.owner_id }})</p>
-                        </div>
-                    </div>
-                    <dl class="pet-metrics">
-                        <div><dt>Weight</dt><dd>{% if profile and profile.weight_kg %}{{ '%.1f'|format(profile.weight_kg) }} kg{% else %}Not recorded{% endif %}</dd></div>
-                        <div><dt>Temperature</dt><dd>{% if profile and profile.temperature_c %}{{ '%.1f'|format(profile.temperature_c) }} °C{% else %}Not recorded{% endif %}</dd></div>
-                        <div><dt>Next Vet Visit</dt><dd class="next-visit">{{ next_visit_text }}</dd></div>
-                    </dl>
-                </section>
+                {% set page_title = 'Pet Profile Summary' %}
+                {% include 'partials/pet_summary.html' %}
 
                 <div class="report-actions">
                     <a class="small-button report-button" href="{{ url_for('download_planner_report', pet_id=pet.id) }}">
@@ -326,19 +184,7 @@
                     </div>
                 </section>
             {% else %}
-                <section class="planner-card empty-planner">
-                    <span class="empty-paw" aria-hidden="true"><i class="fa-solid fa-paw"></i></span>
-                    {% if owner_search_error %}
-                        <h1>Owner ID not found</h1>
-                        <p>{{ owner_search_error }}</p>
-                    {% elif owner_id_value %}
-                        <h1>No pets found for this Owner ID</h1>
-                        <p>Ask clinic staff to register the pet and link it to this owner account.</p>
-                    {% else %}
-                        <h1>Search for a pet owner</h1>
-                        <p>Enter a Pet Owner ID above to view that owner's registered pets.</p>
-                    {% endif %}
-                </section>
+                {% include 'partials/no_pet.html' %}
             {% endif %}
         </div>
     </main>

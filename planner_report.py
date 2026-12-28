@@ -1,4 +1,4 @@
-"""PDF version of the Vaccine & Meal Planner page for one pet."""
+"""PDF reports for one pet: the vaccine & meal plan, and the health record."""
 from datetime import date
 from pathlib import Path
 
@@ -26,15 +26,16 @@ def format_date(value, missing='-'):
 
 
 class PlannerReport(FPDF):
-    def __init__(self, generated_on):
+    def __init__(self, generated_on, title='Vaccine & Meal Plan Report'):
         super().__init__(format='A4')
+        self.report_title = title
         self.generated_on = generated_on
         self.add_font(FONT, '', FONT_DIR / 'NotoSansSinhala-Regular.ttf')
         self.add_font(FONT, 'B', FONT_DIR / 'NotoSansSinhala-Bold.ttf')
         self.set_text_shaping(True)
         self.set_margins(15, 15, 15)
         self.set_auto_page_break(True, margin=18)
-        self.set_title('Vaccine & Meal Plan Report')
+        self.set_title(title)
         self.set_author('Happy Pets Clinic')
 
     def header(self):
@@ -43,7 +44,7 @@ class PlannerReport(FPDF):
         self.cell(0, 8, 'Happy Pets Clinic', new_x='LMARGIN', new_y='NEXT')
         self.set_font(FONT, '', 10)
         self.set_text_color(*MUTED)
-        self.cell(90, 6, 'Vaccine & Meal Plan Report')
+        self.cell(90, 6, self.report_title)
         self.cell(0, 6, f'Generated {format_date(self.generated_on)}', align='R',
                   new_x='LMARGIN', new_y='NEXT')
         self.set_draw_color(*BLUE)
@@ -185,4 +186,47 @@ def build_planner_report(pet, age_months, schedule, schedule_note, records,
         'general guidance. Please confirm vaccines, dates and food portions with your veterinarian.',
         size=8,
     )
+    return bytes(pdf.output())
+
+
+def build_health_report(details, visits, note_fields, vaccinations, vaccine_names, generated_on=None):
+    """Return the health record as PDF bytes. details is a list of (label, value)."""
+    pdf = PlannerReport(generated_on or date.today(), 'Health Record')
+    pdf.add_page()
+
+    pdf.section('Pet and owner')
+    cells = [(label, str(value or '-')) for label, value in details]
+    if len(cells) % 2:
+        cells.append(('', ''))
+    pdf.detail_table([left + right for left, right in zip(cells[::2], cells[1::2])])
+
+    pdf.section("Clinic visits and doctor's notes")
+    if not visits:
+        pdf.paragraph('No clinic visits have been recorded yet.')
+    for visit in visits:
+        if pdf.will_page_break(25):
+            pdf.add_page()
+        pdf.set_font(FONT, 'B', 10)
+        pdf.set_text_color(*BLUE)
+        pdf.multi_cell(0, 6, f'{format_date(visit.visited_on)} - {visit.reason}', new_x='LMARGIN', new_y='NEXT')
+        for field, label in note_fields:
+            if getattr(visit, field):
+                pdf.paragraph(label, size=8)
+                pdf.paragraph(getattr(visit, field), color=NAVY)
+        pdf.paragraph(f"Recorded by {visit.recorded_by.name if visit.recorded_by else '-'}", size=8)
+        pdf.ln(3)
+
+    pdf.section('Vaccinations given')
+    if vaccinations:
+        pdf.data_table(
+            ('Date given', 'Vaccine', 'Recorded by'),
+            [(
+                format_date(record.administered_on),
+                vaccine_names.get(record.vaccine_code, record.vaccine_code),
+                record.recorded_by.name if record.recorded_by else '-',
+            ) for record in vaccinations],
+            (32, 94, 54),
+        )
+    else:
+        pdf.paragraph('No vaccinations have been recorded yet.')
     return bytes(pdf.output())

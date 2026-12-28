@@ -17,7 +17,7 @@ from app import (
     seed_users,
     vaccine_schedule_for_pet,
 )
-from models import Pet, PetPlannerProfile, User, VaccinationRecord
+from models import HealthRecord, Pet, PetPlannerProfile, User, VaccinationRecord
 
 
 class PlannerRouteTests(unittest.TestCase):
@@ -350,6 +350,70 @@ class PlannerRouteTests(unittest.TestCase):
                 path = next(rule.rule for rule in self.test_app.url_map.iter_rules() if rule.endpoint == endpoint)
                 self.assertIn(f'href="{path}"'.encode(), dashboard)
                 self.assertEqual(self.fresh_get(path).status_code, 200, path)
+
+    def save_visit(self, pet_id, **changes):
+        self.client.get('/health-records')
+        with self.client.session_transaction() as session:
+            csrf_token = session['planner_csrf_token']
+        return self.client.post(f'/health-records/pets/{pet_id}', data={
+            'csrf_token': csrf_token, 'visited_on': date.today().isoformat(), 'reason': 'Fever',
+            'diagnosis': '<b>Tick fever</b>', 'treatment': 'Tablets', 'doctor_note': 'Rest\r\nCome back',
+            **changes,
+        }, follow_redirects=True)
+
+    def test_staff_add_and_edit_health_records(self):
+        self.sign_in(self.staff_id)
+        page = self.save_visit(self.pet_id)
+        for expected in (b'Health record saved', b'Fever', b'&lt;b&gt;Tick fever', b'Recorded by Clinic Staff'):
+            self.assertIn(expected, page.data)
+        record = HealthRecord.query.one()
+        self.assertEqual((record.pet_id, record.doctor_note), (self.pet_id, 'Rest\nCome back'))
+
+        self.save_visit(self.pet_id, record_id=str(record.id), reason='Check-up')
+        self.assertEqual([item.reason for item in HealthRecord.query], ['Check-up'])
+        self.assertEqual(self.save_visit(self.other_pet_id, record_id=str(record.id)).status_code, 404)
+
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        for bad in ({'visited_on': tomorrow}, {'visited_on': ''}, {'reason': ' '}, {'treatment': 'x' * 2001}):
+            self.save_visit(self.pet_id, **bad)
+        self.assertEqual(self.save_visit(self.pet_id, csrf_token='wrong').status_code, 400)
+        self.assertEqual(HealthRecord.query.count(), 1)
+        self.assertEqual(self.client.delete(f'/api/pets/{self.pet_id}').status_code, 409)
+
+    def test_owner_reads_and_downloads_only_own_health_records(self):
+        self.sign_in(self.staff_id)
+        self.save_visit(self.pet_id, doctor_note='\u0db6\u0dd9\u0dc4\u0dd9\u0dad\n' + 'long note ' * 190)
+        g.pop('_login_user', None)
+        self.sign_in(self.owner_id)
+        page = self.client.get('/health-records').data
+        self.assertIn(b'Tick fever', page)
+        self.assertNotIn(b'Add a visit', page)
+        self.assertEqual(self.client.get(f'/health-records?pet_id={self.other_pet_id}').status_code, 404)
+        self.assertEqual(self.save_visit(self.pet_id).status_code, 403)
+
+        response = self.client.get(f'/health-records/pets/{self.pet_id}/report.pdf')
+        self.assertEqual((response.status_code, response.data[:5]), (200, b'%PDF-'))
+        self.assertIn(f'health-record-Milo-{self.pet_id}.pdf', response.headers['Content-Disposition'])
+        self.assertEqual(self.client.get(f'/health-records/pets/{self.other_pet_id}/report.pdf').status_code, 404)
+
+    def test_health_and_reports_menu_always_opens(self):
+        for user_id in (self.staff_id, self.owner_id):
+            self.sign_in(user_id)
+            for path in ('/planner', '/health-records', '/reports'):
+                with self.subTest(user_id=user_id, path=path):
+                    page = self.fresh_get(path)
+                    self.assertEqual(page.status_code, 200)
+                    self.assertIn(b'href="/health-records', page.data)
+                    self.assertIn(b'href="/reports', page.data)
+                    self.assertNotIn(b'aria-disabled', page.data)
+            self.assertIn(b'href="/health-records"', self.fresh_get('/dashboard').data)
+        reports = self.fresh_get('/reports').data
+        self.assertIn(f'/health-records/pets/{self.pet_id}/report.pdf'.encode(), reports)
+        self.assertNotIn(b'Luna', reports)
+        g.pop('_login_user', None)
+        self.client.get('/auth/logout')
+        for path in ('/health-records', '/reports'):
+            self.assertIn('/auth/login', self.fresh_get(path).headers['Location'])
 
     def request_otp(self, email='planner-test-owner'):
         with patch('auth.routes.send_reset_otp_email') as send:

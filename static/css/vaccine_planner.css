@@ -75,7 +75,6 @@ a.side-link:hover,
 summary.side-link:hover { background: rgba(255, 255, 255, .1); color: #fff; }
 .side-link.is-active,
 a.side-link.is-active:hover { background: var(--planner-blue); color: #fff; font-weight: 600; }
-.side-link.is-muted { color: #8596b5; cursor: not-allowed; }
 
 /* ---------- Page ---------- */
 
@@ -339,6 +338,39 @@ a.side-link.is-active:hover { background: var(--planner-blue); color: #fff; font
 .current-label { color: var(--planner-heading); font-size: 12px; font-weight: 600; }
 .stage-arrow { color: var(--planner-blue); font-size: 20px; }
 
+/* ---------- Health records and reports ---------- */
+
+.detail-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px 20px; margin: 0; }
+.detail-list dt { color: var(--planner-muted); font-size: 12px; font-weight: 500; }
+.detail-list dd { margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+
+.visit { padding: 14px 0; border-top: 1px solid #e3ecf9; font-size: 14px; overflow-wrap: anywhere; }
+.visit h3 { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+.visit dl { margin: 0; }
+.visit dt { color: var(--planner-muted); font-size: 12px; }
+.visit dd { margin: 0 0 8px; white-space: pre-line; }
+.visit small { color: var(--planner-muted); }
+
+.visit-editor { margin-bottom: 14px; font-size: 14px; }
+.visit .visit-editor { margin: 6px 0 0; }
+.visit-editor summary { color: var(--planner-heading); cursor: pointer; font-weight: 600; }
+.visit-form { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; margin-top: 10px; }
+.visit-form label { display: grid; gap: 4px; color: var(--planner-muted); font-size: 13px; }
+.visit-form .wide { grid-column: 1 / -1; }
+.visit-form input,
+.visit-form textarea {
+    width: 100%;
+    min-height: 38px;
+    padding: 7px 10px;
+    border: 1px solid #b9cdea;
+    border-radius: 8px;
+    color: var(--planner-text);
+    font: inherit;
+    font-size: 14px;
+}
+
+.report-links { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* ---------- Smaller screens ---------- */
 
 @media (max-width: 1100px) {
@@ -364,6 +396,7 @@ a.side-link.is-active:hover { background: var(--planner-blue); color: #fff; font
 }
 
 @media (max-width: 520px) {
+    .visit-form { grid-template-columns: minmax(0, 1fr); }
     .pet-avatar { width: 70px; height: 70px; flex-basis: 70px; font-size: 34px; }
     .pet-metrics div { padding: 2px 10px; }
     .pet-metrics div:first-child { padding-left: 0; }

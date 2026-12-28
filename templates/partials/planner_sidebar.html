@@ -1,0 +1,47 @@
+{# Side menu of the planner, health records and reports pages. #}
+{% macro active(endpoint) %}{% if request.endpoint == endpoint %}is-active{% endif %}{% endmacro %}
+{% set pet_id = pet.id if pet else none %}
+<aside class="planner-sidebar">
+    <div class="sidebar-top">
+        <a class="brand" href="{{ url_for('dashboard') }}">
+            <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-paw"></i></span>
+            <span><strong>Happy Pets Clinic</strong><small>Management System</small></span>
+        </a>
+        <input class="menu-toggle" id="menu-toggle" type="checkbox" aria-label="Show the menu">
+        <label class="menu-button" for="menu-toggle" aria-hidden="true"><i class="fa-solid fa-bars"></i></label>
+    </div>
+
+    <nav class="sidebar-nav" aria-label="Main navigation">
+        <a class="side-link" href="{{ url_for('dashboard') }}">
+            <i class="fa-solid fa-house" aria-hidden="true"></i><span>Dashboard</span>
+        </a>
+        <details class="side-group" open>
+            <summary class="side-link">
+                <i class="fa-solid fa-paw" aria-hidden="true"></i><span>Pets</span>
+                <i class="fa-solid fa-chevron-down side-chevron" aria-hidden="true"></i>
+            </summary>
+            {% if can_edit_planner %}
+                <a class="side-link side-sublink" href="{{ url_for('register_pet') }}">Register Pet</a>
+            {% endif %}
+            <a class="side-link side-sublink {{ active('planner') }}" href="{{ url_for('planner', pet_id=pet_id) }}">Vaccine Planner</a>
+            <a class="side-link side-sublink" href="{{ url_for('planner', pet_id=pet_id) }}#meal-plan">Diet Planner</a>
+        </details>
+        {% if can_edit_planner %}
+            <a class="side-link" href="{{ url_for('pet_list') }}">
+                <i class="fa-solid fa-list" aria-hidden="true"></i><span>Pet List</span>
+            </a>
+        {% endif %}
+        <a class="side-link {{ active('health_records') }}" href="{{ url_for('health_records', pet_id=pet_id) }}">
+            <i class="fa-solid fa-notes-medical" aria-hidden="true"></i><span>Health Records</span>
+        </a>
+        <a class="side-link {{ active('reports') }}" href="{{ url_for('reports', pet_id=pet_id) }}">
+            <i class="fa-solid fa-chart-column" aria-hidden="true"></i><span>Reports</span>
+        </a>
+        <a class="side-link" href="{{ url_for('settings.settings_page') }}">
+            <i class="fa-solid fa-gear" aria-hidden="true"></i><span>Settings</span>
+        </a>
+        <a class="side-link" href="{{ url_for('auth.logout') }}">
+            <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>Logout</span>
+        </a>
+    </nav>
+</aside>

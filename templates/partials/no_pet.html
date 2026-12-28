@@ -1,0 +1,13 @@
+<section class="planner-card empty-planner">
+    <span class="empty-paw" aria-hidden="true"><i class="fa-solid fa-paw"></i></span>
+    {% if owner_search_error %}
+        <h1>Owner ID not found</h1>
+        <p>{{ owner_search_error }}</p>
+    {% elif owner_id_value %}
+        <h1>No pets found for this Owner ID</h1>
+        <p>Ask clinic staff to register the pet and link it to this owner account.</p>
+    {% else %}
+        <h1>Search for a pet owner</h1>
+        <p>Enter a Pet Owner ID above to view that owner's registered pets.</p>
+    {% endif %}
+</section>
