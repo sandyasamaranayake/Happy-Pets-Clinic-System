@@ -336,6 +336,7 @@ class PlannerRouteTests(unittest.TestCase):
         self.assertEqual(sign_up('new-owner', ' 991234567v '), '/auth/login')
         self.assertEqual(User.query.filter_by(username='new-owner').one().nic, '991234567V')
         self.assertEqual(sign_up('copy', '991234567V'), '/auth/register')
+        self.assertIn(b'An account with this NIC already exists', self.client.get('/auth/register').data)
         self.assertIsNone(User.query.filter_by(username='copy').first())
 
     def test_ai_and_settings_pages_open_for_every_role(self):
