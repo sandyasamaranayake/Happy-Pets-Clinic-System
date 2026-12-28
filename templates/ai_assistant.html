@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+  .ai-wrap { max-width: 820px; margin: 32px auto; padding: 0 16px; }
+  .ai-card { border: 0; border-radius: 18px; overflow: hidden; box-shadow: 0 10px 30px rgba(30, 42, 74, .08); }
+  .ai-header { background: linear-gradient(135deg, #1e2a4a, #2f4a8a); color: #fff; }
+  .ai-avatar { width: 44px; height: 44px; border-radius: 12px; background: rgba(255,255,255,.15);
+               display: flex; align-items: center; justify-content: center; font-size: 20px; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; display: inline-block; }
+  .ai-notice { background: #fff8e6; color: #7a5b00; font-size: .85rem; border-bottom: 1px solid #f3e3b5; }
+  #chatBox { height: 440px; overflow-y: auto; background: #f8fafc; }
+  .row-msg { display: flex; gap: 10px; margin-bottom: 14px; align-items: flex-end; }
+  .row-msg.user { flex-direction: row-reverse; }
+  .mini-avatar { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; display: flex;
+                 align-items: center; justify-content: center; font-size: 14px; }
+  .row-msg.ai .mini-avatar { background: #e0e7ff; color: #2f4a8a; }
+  .row-msg.user .mini-avatar { background: #2563eb; color: #fff; }
+  .msg { max-width: 75%; padding: 12px 16px; border-radius: 16px; white-space: pre-wrap; line-height: 1.5; font-size: .95rem; }
+  .row-msg.ai .msg { background: #fff; border: 1px solid #e5e9f2; border-bottom-left-radius: 4px; }
+  .row-msg.user .msg { background: #2563eb; color: #fff; border-bottom-right-radius: 4px; }
+  .typing span { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; display: inline-block;
+                 margin-right: 3px; animation: blink 1.2s infinite; }
+  .typing span:nth-child(2) { animation-delay: .2s; }
+  .typing span:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
+  .chip { border: 1px solid #d6def0; background: #fff; color: #1e2a4a; border-radius: 999px;
+          padding: 6px 14px; font-size: .85rem; }
+  .chip:hover { background: #eef2ff; border-color: #2f4a8a; }
+  #userInput { border-radius: 12px 0 0 12px; padding: 12px 16px; }
+  #sendBtn { border-radius: 0 12px 12px 0; padding: 0 22px; }
+</style>
+
+<div class="ai-wrap">
+  <a href="{{ url_for('dashboard') }}" class="btn btn-link text-decoration-none px-0 mb-2">
+    <i class="fa-solid fa-arrow-left me-1"></i> Back to Dashboard
+  </a>
+
+  <div class="card ai-card">
+    <div class="ai-header p-3 p-md-4 d-flex align-items-center gap-3">
+      <div class="ai-avatar"><i class="fa-solid fa-robot"></i></div>
+      <div class="flex-grow-1">
+        <h5 class="mb-0 fw-semibold">AI Care Assistant</h5>
+        <small class="opacity-75"><span class="status-dot me-1"></span>Online · Happy Pets Clinic</small>
+      </div>
+      <a href="tel:0772303599" class="btn btn-sm btn-light fw-semibold">
+        <i class="fa-solid fa-phone me-1 text-danger"></i> Emergency: 077 2303599
+      </a>
+    </div>
+
+    <div class="ai-notice px-3 py-2">
+      <i class="fa-solid fa-circle-info me-1"></i>
+      First-aid guidance only. This is not a diagnosis. Always consult a veterinarian.
+    </div>
+
+    <div id="chatBox" class="p-3 p-md-4" aria-live="polite">
+      <div class="row-msg ai">
+        <div class="mini-avatar"><i class="fa-solid fa-paw"></i></div>
+        <div class="msg">Hello! How can I help your pet today? Please tell me the animal (dog or cat), its age, and the problem.</div>
+      </div>
+    </div>
+
+    <div class="p-3 p-md-4 border-top bg-white">
+      <div id="chips" class="d-flex flex-wrap gap-2 mb-3">
+        <button type="button" class="chip">My puppy is vomiting</button>
+        <button type="button" class="chip">My cat is not eating</button>
+        <button type="button" class="chip">My dog is scratching a lot</button>
+      </div>
+      <div class="input-group">
+        <input id="userInput" type="text" class="form-control" aria-label="Describe your pet's problem"
+               placeholder="Describe your pet's problem…">
+        <button id="sendBtn" class="btn btn-primary" aria-label="Send">
+          <i class="fa-solid fa-paper-plane"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const chatBox = document.getElementById("chatBox");
+  const input = document.getElementById("userInput");
+  const sendBtn = document.getElementById("sendBtn");
+
+  // Colour for each urgency level
+  const badgeColor = {
+    "Emergency": "bg-danger",
+    "Visit clinic soon": "bg-warning text-dark",
+    "Home care": "bg-success"
+  };
+
+  // Add a message bubble (with avatar) to the chat
+  function addMessage(text, who, urgency) {
+    const row = document.createElement("div");
+    row.className = "row-msg " + who;
+    const avatar = document.createElement("div");
+    avatar.className = "mini-avatar";
+    avatar.innerHTML = who === "user" ? '<i class="fa-solid fa-user"></i>' : '<i class="fa-solid fa-paw"></i>';
+    const bubble = document.createElement("div");
+    bubble.className = "msg";
+    if (urgency) {
+      const badge = document.createElement("span");
+      badge.className = "badge rounded-pill mb-2 " + (badgeColor[urgency] || "bg-secondary");
+      badge.textContent = urgency;
+      bubble.appendChild(badge);
+      bubble.appendChild(document.createElement("br"));
+    }
+    if (text === null) {
+      bubble.innerHTML = '<span class="typing"><span></span><span></span><span></span></span>';
+    } else {
+      bubble.appendChild(document.createTextNode(text));
+    }
+    row.append(avatar, bubble);
+    chatBox.appendChild(row);
+    chatBox.scrollTop = chatBox.scrollHeight;
+    return row;
+  }
+
+  // Send the question to Flask
+  async function sendMessage() {
+    const message = input.value.trim();
+    if (!message) return;
+
+    addMessage(message, "user");
+    input.value = "";
+    sendBtn.disabled = true;
+    const waiting = addMessage(null, "ai");
+
+    try {
+      const res = await fetch("/ai-assistant/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: message })
+      });
+      const data = await res.json();
+      waiting.remove();
+      if (data.error) {
+        addMessage(data.error, "ai");
+      } else {
+        addMessage(data.reply, "ai", data.urgency);
+      }
+    } catch (e) {
+      waiting.remove();
+      addMessage("Connection problem. Please try again.", "ai");
+    }
+    sendBtn.disabled = false;
+    input.focus();
+  }
+
+  sendBtn.addEventListener("click", sendMessage);
+  input.addEventListener("keydown", e => { if (e.key === "Enter") sendMessage(); });
+  document.querySelectorAll("#chips .chip").forEach(chip =>
+    chip.addEventListener("click", () => { input.value = chip.textContent; sendMessage(); })
+  );
+</script>
+{% endblock %}

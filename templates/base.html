@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Happy Pets Clinic Management System{% endblock %}</title>
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- FontAwesome & Bootstrap Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --primary-blue: #1D4ED8;
+            --brand-blue: #2563EB;
+            --bg-light: #F8FAFC;
+            --sidebar-width: 260px;
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f4f7fe;
+            color: #0F172A;
+            min-height: 100vh;
+            margin: 0;
+            overflow-x: hidden;
+        }
+        .sidebar {
+            width: var(--sidebar-width);
+            min-height: 100vh;
+            background: #FFFFFF;
+            border-right: 1px solid #E2E8F0;
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: 1040;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 1.25rem;
+            transition: transform 0.3s ease;
+        }
+        .main-wrapper {
+            margin-left: var(--sidebar-width);
+            padding: 2rem;
+            min-height: 100vh;
+            transition: margin-left 0.3s ease;
+        }
+        @media (max-width: 991.98px) {
+            .sidebar { transform: translateX(-100%); }
+            .sidebar.show { transform: translateX(0); }
+            .main-wrapper { margin-left: 0; padding: 1.25rem; }
+        }
+        .brand-icon {
+            width: 40px; height: 40px;
+            background-color: var(--brand-blue);
+            border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            color: #fff; font-size: 1.25rem;
+        }
+        .nav-item-link {
+            display: flex; align-items: center; gap: 12px;
+            padding: 10px 14px; border-radius: 12px;
+            font-size: 0.875rem; font-weight: 500;
+            color: #475569; text-decoration: none;
+            transition: all 0.2s ease; margin-bottom: 4px;
+        }
+        .nav-dashboard:hover { background-color: #EFF6FF; color: #2563EB; }
+        .nav-register:hover  { background-color: #EFF6FF; color: #1D4ED8; }
+        .nav-petlist:hover   { background-color: #ECFEFF; color: #0E7490; }
+        .nav-active-register {
+            background-color: var(--primary-blue) !important;
+            color: #FFFFFF !important;
+            font-weight: 600;
+            box-shadow: 0 2px 6px rgba(29, 78, 216, 0.25);
+        }
+        .nav-active-register i { color: #FFFFFF !important; }
+        .nav-active-petlist {
+            background-color: #0DCAF0 !important;
+            color: #FFFFFF !important;
+            font-weight: 600;
+            box-shadow: 0 2px 6px rgba(13, 202, 240, 0.25);
+        }
+        .nav-active-petlist i { color: #FFFFFF !important; }
+        .logout-btn {
+            display: flex; align-items: center; gap: 10px;
+            padding: 10px 14px; border-radius: 12px;
+            border: 1px solid #E2E8F0; color: #334155;
+            font-size: 0.875rem; font-weight: 500;
+            text-decoration: none; transition: all 0.2s ease;
+        }
+        .logout-btn:hover { background-color: #FFF1F2; color: #E11D48; border-color: #FECDD3; }
+
+        /* Floating AI Care Assistant */
+        .ai-widget-container {
+            position: fixed; bottom: 24px; right: 24px; z-index: 1050;
+            display: flex; flex-direction: column; align-items: flex-end;
+        }
+        .ai-chat-card {
+            width: 330px; background: #FFFFFF; border-radius: 18px;
+            border: 1px solid #E2E8F0; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.15);
+            overflow: hidden; margin-bottom: 12px; display: none;
+        }
+        .ai-chat-card.open { display: block; animation: fadeInUp 0.25s ease; }
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(12px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .ai-chat-header {
+            background-color: #E11D48; color: #FFFFFF;
+            padding: 14px 16px; display: flex; align-items: center; justify-content: space-between;
+        }
+        .ai-chat-body {
+            height: 240px; overflow-y: auto; padding: 14px;
+            background-color: #F8FAFC; font-size: 0.82rem;
+        }
+        .msg-bot {
+            background: #FFFFFF; border: 1px solid #E2E8F0; color: #1E293B;
+            padding: 10px 12px; border-radius: 14px 14px 14px 2px;
+            margin-bottom: 10px; max-width: 85%;
+        }
+        .msg-user {
+            background: #2563EB; color: #FFFFFF;
+            padding: 10px 12px; border-radius: 14px 14px 2px 14px;
+            margin-bottom: 10px; margin-left: auto; max-width: 85%;
+        }
+        .ai-trigger-btn {
+            width: 52px; height: 52px; border-radius: 50%;
+            background-color: #E11D48; color: #FFFFFF; border: none;
+            box-shadow: 0 6px 18px rgba(225, 29, 72, 0.35);
+            font-size: 1.4rem; display: flex; align-items: center; justify-content: center;
+            cursor: pointer; transition: transform 0.2s ease, background-color 0.2s ease;
+        }
+        .ai-trigger-btn:hover { background-color: #BE123C; transform: scale(1.06); }
+    </style>
+    {% block page_styles %}{% endblock %}
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    {% if current_user.is_authenticated and active_page in ['pet_list', 'register_pet'] %}
+    <!-- Mobile Top Navbar -->
+    <header class="d-lg-none bg-white border-bottom px-3 py-2 d-flex align-items-center justify-content-between sticky-top">
+        <div class="d-flex align-items-center gap-2">
+            <div class="brand-icon" style="width: 34px; height: 34px; font-size: 1rem;">
+                <i class="bi bi-heart-pulse-fill"></i>
+            </div>
+            <div>
+                <div class="fw-bold text-dark small lh-1">Happy Pets Clinic</div>
+                <small class="text-primary fw-semibold" style="font-size: 9px;">MANAGEMENT SYSTEM</small>
+            </div>
+        </div>
+        <button class="btn btn-light border" id="sidebarToggle">
+            <i class="bi bi-list fs-5"></i>
+        </button>
+    </header>
+
+    <!-- Sidebar Navigation (Only on your 2 pages) -->
+    <aside class="sidebar" id="sidebar">
+        <div>
+            <div class="d-flex align-items-center gap-3 mb-4 px-1">
+                <div class="brand-icon">
+                    <i class="bi bi-heart-pulse-fill"></i>
+                </div>
+                <div>
+                    <h6 class="fw-bold mb-0 text-dark">Happy Pets Clinic</h6>
+                    <span class="text-primary fw-bold" style="font-size: 10px; letter-spacing: 0.5px;">MANAGEMENT SYSTEM</span>
+                </div>
+            </div>
+
+            <a href="{{ url_for('dashboard') }}" class="nav-item-link nav-dashboard mb-3">
+                <i class="bi bi-grid-fill text-primary"></i>
+                <span>Dashboard</span>
+            </a>
+
+            <div class="px-3 mb-2 text-uppercase fw-bold text-muted" style="font-size: 11px; letter-spacing: 0.6px;">
+                Clinic Modules
+            </div>
+
+            <nav>
+                <a href="{{ url_for('register_pet') }}" class="nav-item-link nav-register {% if active_page == 'register_pet' %}nav-active-register{% endif %}">
+                    <i class="bi bi-plus-circle-fill text-primary"></i>
+                    <span>Register New Pet</span>
+                </a>
+                <a href="{{ url_for('pet_list') }}" class="nav-item-link nav-petlist {% if active_page == 'pet_list' %}nav-active-petlist{% endif %}">
+                    <i class="bi bi-list-ul text-info"></i>
+                    <span>Pet List</span>
+                </a>
+            </nav>
+        </div>
+
+        <a href="{{ url_for('auth.logout') }}" class="logout-btn">
+            <i class="bi bi-box-arrow-left text-danger"></i>
+            <span>Logout</span>
+        </a>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-wrapper">
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Floating AI Care Assistant Widget -->
+    <div class="ai-widget-container">
+        <div class="ai-chat-card" id="aiChatCard">
+            <div class="ai-chat-header">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-robot fs-5"></i>
+                    <div>
+                        <div class="fw-bold small lh-1">AI Care Assistant</div>
+                        <small class="text-white-50" style="font-size: 11px;">● Online • Gemini Powered</small>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white btn-sm" id="closeAiChat"></button>
+            </div>
+            <div class="ai-chat-body" id="aiChatMessages">
+                <div class="msg-bot">Hello! How can I assist with pet registrations, breed care, or diet plans today?</div>
+            </div>
+            <div class="p-2 bg-white border-top d-flex gap-2">
+                <input type="text" id="aiUserInput" class="form-control form-control-sm rounded-pill" placeholder="Ask AI Care Assistant...">
+                <button type="button" id="sendAiBtn" class="btn btn-danger btn-sm rounded-circle" style="width: 34px; height: 34px; background-color: #E11D48;">
+                    <i class="bi bi-send-fill"></i>
+                </button>
+            </div>
+        </div>
+        <button type="button" class="ai-trigger-btn" id="toggleAiChat" title="Open AI Care Assistant">
+            <i class="bi bi-robot"></i>
+        </button>
+    </div>
+    {% else %}
+        <!-- Login, Register & Dashboard render untouched -->
+        {{ self.content() }}
+    {% endif %}
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        const sidebar = document.getElementById('sidebar');
+        const sidebarToggle = document.getElementById('sidebarToggle');
+        if (sidebarToggle) sidebarToggle.addEventListener('click', () => sidebar.classList.toggle('show'));
+
+        const aiChatCard = document.getElementById('aiChatCard');
+        const toggleAiChat = document.getElementById('toggleAiChat');
+        const closeAiChat = document.getElementById('closeAiChat');
+        if (toggleAiChat) toggleAiChat.addEventListener('click', () => aiChatCard.classList.toggle('open'));
+        if (closeAiChat) closeAiChat.addEventListener('click', () => aiChatCard.classList.remove('open'));
+
+        const sendAiBtn = document.getElementById('sendAiBtn');
+        const aiUserInput = document.getElementById('aiUserInput');
+        const aiChatMessages = document.getElementById('aiChatMessages');
+
+        async function sendMessageToAI() {
+            const text = aiUserInput.value.trim();
+            if (!text) return;
+            const userDiv = document.createElement('div');
+            userDiv.className = 'msg-user';
+            userDiv.textContent = text;
+            aiChatMessages.appendChild(userDiv);
+            aiUserInput.value = '';
+            aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
+
+            const loadingDiv = document.createElement('div');
+            loadingDiv.className = 'msg-bot text-muted fst-italic';
+            loadingDiv.textContent = 'Thinking...';
+            aiChatMessages.appendChild(loadingDiv);
+
+            try {
+                const res = await fetch('/api/ai-assistant', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: text })
+                });
+                const data = await res.json();
+                loadingDiv.remove();
+                const botDiv = document.createElement('div');
+                botDiv.className = 'msg-bot';
+                botDiv.textContent = data.reply;
+                aiChatMessages.appendChild(botDiv);
+            } catch (err) {
+                loadingDiv.textContent = 'Connection error. Please try again.';
+            }
+            aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
+        }
+        if (sendAiBtn) sendAiBtn.addEventListener('click', sendMessageToAI);
+        if (aiUserInput) aiUserInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessageToAI(); });
+    </script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
