@@ -9,37 +9,54 @@
 {% block content %}
 <div class="planner-shell">
     <aside class="planner-sidebar">
-        <a class="brand" href="{{ url_for('dashboard') }}">
-            <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-paw"></i></span>
-            <span><strong>Happy Pets</strong><small>Clinic Management</small></span>
-        </a>
+        <div class="sidebar-top">
+            <a class="brand" href="{{ url_for('dashboard') }}">
+                <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-paw"></i></span>
+                <span><strong>Happy Pets Clinic</strong><small>Management System</small></span>
+            </a>
+            <input class="menu-toggle" id="menu-toggle" type="checkbox" aria-label="Show the menu">
+            <label class="menu-button" for="menu-toggle" aria-hidden="true"><i class="fa-solid fa-bars"></i></label>
+        </div>
 
         <nav class="sidebar-nav" aria-label="Main navigation">
-            <a class="nav-link" href="{{ url_for('dashboard') }}">
+            <a class="side-link" href="{{ url_for('dashboard') }}">
                 <i class="fa-solid fa-house" aria-hidden="true"></i><span>Dashboard</span>
             </a>
+            <details class="side-group" open>
+                <summary class="side-link">
+                    <i class="fa-solid fa-paw" aria-hidden="true"></i><span>Pets</span>
+                    <i class="fa-solid fa-chevron-down side-chevron" aria-hidden="true"></i>
+                </summary>
+                {% if can_edit_planner %}
+                    <a class="side-link side-sublink" href="{{ url_for('register_pet') }}">Register Pet</a>
+                {% endif %}
+                <a class="side-link side-sublink is-active" href="{{ url_for('planner') }}" aria-current="page">Vaccine Planner</a>
+                <a class="side-link side-sublink" href="{{ url_for('planner', pet_id=pet.id if pet else none) }}#meal-plan">Diet Planner</a>
+            </details>
             {% if can_edit_planner %}
-                <a class="nav-link" href="{{ url_for('register_pet') }}">
-                    <i class="fa-solid fa-paw" aria-hidden="true"></i><span>Register Pet</span>
-                </a>
-                <a class="nav-link" href="{{ url_for('pet_list') }}">
-                    <i class="fa-solid fa-list-check" aria-hidden="true"></i><span>Pet List</span>
+                <a class="side-link" href="{{ url_for('pet_list') }}">
+                    <i class="fa-solid fa-list" aria-hidden="true"></i><span>Pet List</span>
                 </a>
             {% endif %}
-            <a class="nav-link is-active" href="{{ url_for('planner') }}" aria-current="page">
-                <i class="fa-solid fa-syringe" aria-hidden="true"></i><span>Vaccine Planner</span>
-            </a>
-            <span class="nav-link is-muted" aria-disabled="true">
-                <i class="fa-solid fa-clipboard-medical" aria-hidden="true"></i><span>Health Records</span>
+            <span class="side-link is-muted" aria-disabled="true" title="This page is not ready yet">
+                <i class="fa-solid fa-notes-medical" aria-hidden="true"></i><span>Health Records</span>
             </span>
-            <span class="nav-link is-muted" aria-disabled="true">
+            {% if pet %}
+                <a class="side-link" href="{{ url_for('download_planner_report', pet_id=pet.id) }}" title="Download {{ pet.name }}'s report (PDF)">
+                    <i class="fa-solid fa-chart-column" aria-hidden="true"></i><span>Reports</span>
+                </a>
+            {% else %}
+                <span class="side-link is-muted" aria-disabled="true" title="Choose a pet first">
+                    <i class="fa-solid fa-chart-column" aria-hidden="true"></i><span>Reports</span>
+                </span>
+            {% endif %}
+            <a class="side-link" href="{{ url_for('settings.settings_page') }}">
                 <i class="fa-solid fa-gear" aria-hidden="true"></i><span>Settings</span>
-            </span>
+            </a>
+            <a class="side-link" href="{{ url_for('auth.logout') }}">
+                <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>Logout</span>
+            </a>
         </nav>
-
-        <a class="nav-link logout-link" href="{{ url_for('auth.logout') }}">
-            <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>Logout</span>
-        </a>
     </aside>
 
     <main class="planner-main">
@@ -64,28 +81,30 @@
                         <button class="small-button" type="submit">Show my pets</button>
                     </div>
                 {% else %}
-                    <label for="planner-owner-search">Search by Pet Owner ID, name or username</label>
+                    <label for="planner-owner-search">Search by Pet Owner ID, NIC, name or username</label>
                     <div>
                         <input id="planner-owner-search" name="owner_query" type="search"
                                value="{{ owner_query or owner_id_value }}"
-                               placeholder="Enter Owner ID, name or username">
+                               placeholder="Enter Owner ID, NIC, name or username">
                         <button class="small-button" type="submit">Search owners</button>
                     </div>
                 {% endif %}
             </form>
 
             {% if can_edit_planner and owners %}
-                <p class="empty-note list-feedback">Choose an owner by name and ID. Duplicate names are listed separately.</p>
+                <details class="owner-directory" {% if not pet or owners|length > 1 %}open{% endif %}>
+                <summary>Pet owners found ({{ owners|length }})</summary>
                 <div class="table-wrap">
                     <table class="vaccine-table pet-list-table owner-directory-table">
                         <thead>
-                            <tr><th scope="col">Pet Owner</th><th scope="col">Username</th><th scope="col">Owner ID</th><th scope="col">Action</th></tr>
+                            <tr><th scope="col">Pet Owner</th><th scope="col">Username</th><th scope="col">NIC</th><th scope="col">Owner ID</th><th scope="col">Action</th></tr>
                         </thead>
                         <tbody>
                             {% for matching_owner in owners %}
                                 <tr {% if pet and matching_owner.id == pet.owner_id %}class="selected-owner"{% endif %}>
                                     <td>{{ matching_owner.name }}</td>
                                     <td>{{ matching_owner.username }}</td>
+                                    <td>{{ matching_owner.nic or '-' }}</td>
                                     <td>#{{ matching_owner.id }}</td>
                                     <td>
                                         <a class="small-button" href="{{ url_for('planner', owner_id=matching_owner.id, owner_query=owner_query) }}">View planner</a>
@@ -95,6 +114,7 @@
                         </tbody>
                     </table>
                 </div>
+                </details>
             {% endif %}
 
             {% if owner_search_error %}
@@ -118,20 +138,21 @@
                     </form>
                 {% endif %}
 
+                {% set species = pet.species|lower %}
+                {% set pet_icon = {'dog': 'fa-dog', 'cat': 'fa-cat', 'cow': 'fa-cow', 'horse': 'fa-horse', 'bird': 'fa-dove'}.get(species, 'fa-paw') %}
+                <h1 class="page-title">Pet Profile Summary</h1>
                 <section class="pet-summary" aria-labelledby="pet-name">
                     <div class="pet-identity">
-                        <div class="pet-avatar" aria-hidden="true"><i class="fa-solid {% if pet.species|lower in ['dog', 'dogs', 'canine'] %}fa-dog{% elif pet.species|lower in ['cat', 'cats', 'feline'] %}fa-cat{% else %}fa-paw{% endif %}"></i></div>
+                        <div class="pet-avatar" aria-hidden="true"><i class="fa-solid {{ pet_icon }}"></i></div>
                         <div>
-                            <div class="pet-title">
-                                <h1 id="pet-name">{{ pet.name }}</h1>
-                                <span class="patient-badge">Registered Patient</span>
-                            </div>
+                            <h2 id="pet-name">{{ pet.name }}</h2>
                             <p>
                                 {{ pet.species }} <span aria-hidden="true">•</span>
                                 {{ meal_plan.age_months }} Months
                                 {% if pet.breed %}<span aria-hidden="true">•</span> {{ pet.breed }}{% endif %}
                                 {% if profile and profile.sex and profile.sex != 'Unknown' %}<span aria-hidden="true">•</span> {{ profile.sex }}{% endif %}
                             </p>
+                            <p class="pet-owner">Owner: {{ pet.owner.name if pet.owner else pet.owner_name }} (ID #{{ pet.owner_id }})</p>
                         </div>
                     </div>
                     <dl class="pet-metrics">
@@ -174,7 +195,7 @@
                     </details>
                 {% endif %}
 
-                {% if next_vaccine %}
+                {% if next_vaccine and not reminders %}
                     <section class="next-vaccine-card" aria-label="Next vaccine due">
                         <span class="next-vaccine-icon"><i class="fa-solid fa-bell" aria-hidden="true"></i></span>
                         <div>
@@ -196,7 +217,7 @@
 
                 <div class="planner-panels">
                     <section class="planner-card vaccine-card" aria-labelledby="vaccine-title">
-                        <h2 id="vaccine-title"><span class="section-icon"><i class="fa-solid fa-syringe" aria-hidden="true"></i></span>Vaccine Schedule (Based on Age)</h2>
+                        <h2 id="vaccine-title">Vaccine Schedule (Based on Age)</h2>
                         {% if vaccine_schedule %}
                             <div class="table-wrap">
                                 <table class="vaccine-table">
@@ -204,7 +225,6 @@
                                         <tr>
                                             <th scope="col">Vaccine</th>
                                             <th scope="col">Due Age</th>
-                                            <th scope="col">Scheduled / Next Due</th>
                                             <th scope="col">Status</th>
                                             {% if can_edit_planner %}<th scope="col">Record</th>{% endif %}
                                         </tr>
@@ -212,41 +232,35 @@
                                     <tbody>
                                         {% for item in vaccine_schedule %}
                                             <tr>
-                                                <td><i class="fa-solid fa-syringe vaccine-row-icon" aria-hidden="true"></i> {{ item.name }}</td>
-                                                <td>{{ item.due_age }}</td>
+                                                <td>{{ item.name }}</td>
                                                 <td>
-                                                    {% if item.scheduled_on %}{{ item.scheduled_on.strftime('%b %d, %Y') }}{% else %}Set by veterinarian{% endif %}
-                                                    {% if item.record %}<small class="record-date">Last given {{ item.record.administered_on.strftime('%b %d, %Y') }}</small>{% endif %}
+                                                    {{ item.due_age }}
+                                                    {% if item.record %}<small class="record-date">Given {{ item.record.administered_on.strftime('%b %d, %Y') }}</small>{% endif %}
+                                                    {% if item.scheduled_on %}<small class="record-date">{{ 'Next' if item.record else 'Date' }}: {{ item.scheduled_on.strftime('%b %d, %Y') }}</small>
+                                                    {% elif not item.record %}<small class="record-date">Date set by the vet</small>{% endif %}
                                                 </td>
-                                                <td>
-                                                    <span class="status {{ item.status_class }}">{{ item.status }}</span>
-                                                    {% if item.note %}<small class="record-date">{{ item.note }}</small>{% endif %}
-                                                </td>
+                                                <td><span class="status {{ item.status_class }}">{{ item.status }}</span></td>
                                                 {% if can_edit_planner %}
                                                     <td>
                                                         {% if item.record and not item.repeat_days %}
                                                             <span class="recorded-indicator"><i class="fa-solid fa-check" aria-hidden="true"></i> Recorded</span>
-                                                        {% elif item.record %}
-                                                            <details class="record-next-dose">
-                                                                <summary>Record next dose</summary>
+                                                        {% else %}
+                                                            <details class="record-dose">
+                                                                <summary>{{ 'Record next dose' if item.record else 'Mark Done' }}</summary>
                                                                 <form class="record-form" method="post" action="{{ url_for('record_vaccination', pet_id=pet.id) }}">
                                                                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                                                     <input type="hidden" name="vaccine_code" value="{{ item.code }}">
-                                                                    <input aria-label="Date {{ item.name }} was administered" type="date" name="administered_on" max="{{ today }}" value="{{ today }}" required>
-                                                                    <input aria-label="Next due date for {{ item.name }}" type="date" name="next_due_on" min="{{ min_next_due }}" value="">
-                                                                    <button class="small-button" type="submit">Save dose</button>
+                                                                    <label>Given on
+                                                                        <input aria-label="Date {{ item.name }} was administered" type="date" name="administered_on" max="{{ today }}" value="{{ today }}" required>
+                                                                    </label>
+                                                                    {% if item.repeat_days %}
+                                                                        <label>Next due (optional)
+                                                                            <input aria-label="Next due date for {{ item.name }}" type="date" name="next_due_on" min="{{ min_next_due }}" value="">
+                                                                        </label>
+                                                                    {% endif %}
+                                                                    <button class="small-button" type="submit">Save</button>
                                                                 </form>
                                                             </details>
-                                                        {% else %}
-                                                            <form class="record-form" method="post" action="{{ url_for('record_vaccination', pet_id=pet.id) }}">
-                                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                                                <input type="hidden" name="vaccine_code" value="{{ item.code }}">
-                                                                <input aria-label="Date {{ item.name }} was administered" type="date" name="administered_on" max="{{ today }}" value="{{ today }}" required>
-                                                                {% if item.repeat_days %}
-                                                                    <input aria-label="Next due date for {{ item.name }}" type="date" name="next_due_on" min="{{ min_next_due }}" value="">
-                                                                {% endif %}
-                                                                <button class="small-button" type="submit"><i class="fa-solid fa-check" aria-hidden="true"></i> Mark Done</button>
-                                                            </form>
                                                         {% endif %}
                                                     </td>
                                                 {% endif %}
@@ -255,21 +269,30 @@
                                     </tbody>
                                 </table>
                             </div>
-                            <p class="schedule-note">Age-based dates are estimates from the age entered. Follow the treating veterinarian, product label, and local rules; clinic staff should set the next due date when marking a repeating dose done.</p>
+                            <p class="schedule-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Schedule may vary. Please consult your vet.</p>
+                            {% if vaccine_schedule|selectattr('note')|list %}
+                                <details class="vaccine-notes">
+                                    <summary>Notes about these vaccines</summary>
+                                    <ul>
+                                        {% for item in vaccine_schedule if item.note %}<li><strong>{{ item.name }}:</strong> {{ item.note }}</li>{% endfor %}
+                                        <li>Dates are estimates when the date of birth is not known.</li>
+                                    </ul>
+                                </details>
+                            {% endif %}
                         {% else %}
                             <p class="empty-note">{{ schedule_note }}</p>
                         {% endif %}
                     </section>
 
-                    <section class="planner-card meal-card" aria-labelledby="meal-title">
-                        <h2 id="meal-title"><span class="section-icon"><i class="fa-solid fa-bone" aria-hidden="true"></i></span>Recommended Meal Plan</h2>
+                    <section class="planner-card meal-card" id="meal-plan" aria-labelledby="meal-title">
+                        <h2 id="meal-title">Recommended Meal Plan</h2>
                         <dl class="meal-list">
                             <div class="meal-item">
-                                <span class="meal-icon"><i class="fa-solid fa-glass-water" aria-hidden="true"></i></span>
+                                <span class="meal-icon"><i class="fa-solid fa-bowl-food" aria-hidden="true"></i></span>
                                 <div><dt>Daily Meals</dt><dd>{{ meal_plan.daily_meals }}</dd></div>
                             </div>
                             <div class="meal-item">
-                                <span class="meal-icon"><i class="fa-solid fa-drumstick-bite" aria-hidden="true"></i></span>
+                                <span class="meal-icon"><i class="fa-solid fa-bone" aria-hidden="true"></i></span>
                                 <div><dt>Food Type</dt><dd>{{ meal_plan.food_type }}</dd></div>
                             </div>
                             <div class="meal-item">
@@ -286,12 +309,12 @@
                 </div>
 
                 <section class="planner-card life-stage-card" aria-labelledby="life-stage-title">
-                    <h2 id="life-stage-title"><span class="section-icon"><i class="fa-regular fa-circle-dot" aria-hidden="true"></i></span>Life Stage Guide (By Age)</h2>
+                    <h2 id="life-stage-title">Life Stage Guide (By Age)</h2>
                     <div class="life-stages">
                         {% set stage_titles = ['0 - 3 Months', '4 - 12 Months', '12+ Months'] %}
                         {% for index in range(3) %}
                             <div class="life-stage {% if meal_plan.stage_index == index %}current-stage{% endif %}">
-                                <span class="stage-icon"><i class="fa-solid fa-paw" aria-hidden="true"></i></span>
+                                <span class="stage-icon stage-{{ index }}"><i class="fa-solid {{ pet_icon }}" aria-hidden="true"></i></span>
                                 <div>
                                     <h3>{{ stage_titles[index] }}</h3>
                                     <p>{{ meal_plan.stage_descriptions[index] }}</p>

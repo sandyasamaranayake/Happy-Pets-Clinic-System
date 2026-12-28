@@ -14,7 +14,7 @@
 
     <!-- Navigation Hub / Cards -->
     <div class="row g-4">
-        {% if current_user.role != 'Pet Owner' %}
+        {% if current_user.role|lower != 'pet owner' %}
             <!-- 1. Register New Pet -->
             <div class="col-md-6 col-lg-4">
                 <div class="card h-100 shadow-sm border-0">
@@ -31,23 +31,7 @@
                 </div>
             </div>
 
-            <!-- 2. Vaccine & Meal Planner -->
-            <div class="col-md-6 col-lg-4">
-                <div class="card h-100 shadow-sm border-0">
-                    <div class="card-body d-flex flex-column justify-content-between">
-                        <div>
-                            <div class="text-success mb-3">
-                                <i class="fa-solid fa-syringe fa-2x"></i>
-                            </div>
-                            <h5 class="card-title fw-bold">Vaccine & Meal Planner</h5>
-                            <p class="card-text text-muted">Manage vaccination schedules and recommended meal plans.</p>
-                        </div>
-                       <a href="{{ url_for('planner') }}" class="btn btn-success mt-3">View Planners</a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 3. Pet List -->
+            <!-- 2. Pet List -->
             <div class="col-md-6 col-lg-4">
                 <div class="card h-100 shadow-sm border-0">
                     <div class="card-body d-flex flex-column justify-content-between">
@@ -63,6 +47,22 @@
                 </div>
             </div>
         {% endif %}
+
+        <!-- Vaccine & Meal Planner: clinic staff and pet owners -->
+        <div class="col-md-6 col-lg-4">
+            <div class="card h-100 shadow-sm border-0">
+                <div class="card-body d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="text-success mb-3">
+                            <i class="fa-solid fa-syringe fa-2x"></i>
+                        </div>
+                        <h5 class="card-title fw-bold">Vaccine & Meal Planner</h5>
+                        <p class="card-text text-muted">Manage vaccination schedules and recommended meal plans.</p>
+                    </div>
+                   <a href="{{ url_for('planner') }}" class="btn btn-success mt-3">View Planners</a>
+                </div>
+            </div>
+        </div>
 
         <!-- 4. Health Records -->
         <div class="col-md-6 col-lg-4">

@@ -91,7 +91,7 @@ def register():
     if request.method == 'POST':
         name = request.form.get('name')
         username = request.form.get('username')
-        nic = request.form.get('nic')
+        nic = (request.form.get('nic') or '').strip().upper() or None
         phone = request.form.get('phone')
         address = request.form.get('address')
         password = request.form.get('password')
@@ -100,6 +100,10 @@ def register():
         existing_user = User.query.filter_by(username=username).first()
         if existing_user:
             flash('Username already taken. Please choose another.', 'warning')
+            return redirect(url_for('auth.register'))
+
+        if nic and User.query.filter_by(nic=nic).first():
+            flash('An account with this NIC already exists. Please login.', 'warning')
             return redirect(url_for('auth.register'))
 
         # Create new user

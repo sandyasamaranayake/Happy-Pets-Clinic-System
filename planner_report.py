@@ -14,7 +14,7 @@ MUTED = (94, 108, 132)
 BORDER = (214, 224, 238)
 STRIPE = (247, 249, 252)
 STATUS_COLORS = {
-    'Done': (8, 116, 74),
+    'Completed': (8, 116, 74),
     'Due': (166, 75, 0),
     'Upcoming': (29, 78, 216),
     'Vet review': (75, 85, 99),
@@ -139,7 +139,7 @@ def build_planner_report(pet, age_months, schedule, schedule_note, records,
                 if record and item['next_status'] == 'Due':
                     next_due += ' (due now)'
             else:
-                next_due = 'Completed' if record else 'Set by veterinarian'
+                next_due = '-' if record else 'Set by veterinarian'
             rows.append((
                 item['name'], item['due_age'],
                 format_date(record.administered_on if record else None),
