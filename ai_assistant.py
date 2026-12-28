@@ -1,4 +1,5 @@
 import os
+import re
 from flask import Blueprint, render_template, request, jsonify
 from flask_login import login_required
 from dotenv import load_dotenv
@@ -16,11 +17,13 @@ MODEL = "gemini-3.5-flash"
 ai_bp = Blueprint("ai", __name__)
 
 # 3. Danger words -> we tell the owner to go to the clinic NOW
+# Each one must start a word: "poisoned" counts, but "benefits" is not a "fit".
 EMERGENCY_WORDS = [
-    "poison", "seizure", "fit", "not breathing", "can't breathe",
+    "poison", "seizure", r"fits?\b", "not breathing", "can't breathe",
     "bleeding a lot", "hit by", "accident", "collapsed", "unconscious",
     "can't pee", "cannot urinate", "swollen belly",
 ]
+EMERGENCY_PATTERN = re.compile(r"\b(?:" + "|".join(EMERGENCY_WORDS) + ")", re.IGNORECASE)
 
 # 4. Instructions for the AI (prompt engineering)
 SYSTEM_PROMPT = """
@@ -56,7 +59,8 @@ def ask_ai():
         return jsonify(error="Please type your pet's problem."), 400
 
     # Safety check first (works even if the AI is down)
-    if any(word in message.lower() for word in EMERGENCY_WORDS):
+    # (phones often type a curly apostrophe in "can't")
+    if EMERGENCY_PATTERN.search(message.replace("\u2019", "'")):
         return jsonify(
             urgency="Emergency",
             reply="This sounds serious. Please come to Happy Pets Clinic "

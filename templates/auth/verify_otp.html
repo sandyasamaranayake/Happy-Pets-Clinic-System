@@ -76,6 +76,12 @@
         <h3 class="title">Enter OTP Code</h3>
         <p class="subtitle">We have sent a 6-digit verification code to<br><strong>{{ email }}</strong></p>
 
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <div class="alert alert-{{ category }} py-2 small" role="alert">{{ message }}</div>
+            {% endfor %}
+        {% endwith %}
+
         <form action="{{ url_for('auth.verify_otp', email=email) }}" method="POST">
             <div class="mb-4">
                 <input type="text" name="otp" class="form-control otp-input" placeholder="••••••" maxlength="6" required autofocus autocomplete="off">

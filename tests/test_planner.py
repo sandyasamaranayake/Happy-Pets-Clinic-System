@@ -1,5 +1,6 @@
 import unittest
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from flask import Flask, g
 from sqlalchemy import inspect, text
@@ -349,6 +350,69 @@ class PlannerRouteTests(unittest.TestCase):
                 path = next(rule.rule for rule in self.test_app.url_map.iter_rules() if rule.endpoint == endpoint)
                 self.assertIn(f'href="{path}"'.encode(), dashboard)
                 self.assertEqual(self.fresh_get(path).status_code, 200, path)
+
+    def request_otp(self, email='planner-test-owner'):
+        with patch('auth.routes.send_reset_otp_email') as send:
+            page = self.client.post('/auth/forgot-password', data={'email': email}, follow_redirects=True)
+        return page, send.call_args.args[2] if send.called else None
+
+    def test_password_reset_with_otp(self):
+        page, otp = self.request_otp()
+        self.assertEqual(page.request.path, '/auth/verify-otp')
+        self.assertIn(b'OTP sent to planner-test-owner', page.data)
+        verify = '/auth/verify-otp?email=planner-test-owner'
+        self.assertIn(b'Invalid OTP code', self.client.post(verify, data={'otp': '000000'}).data)
+        page = self.client.post(verify, data={'otp': otp}, follow_redirects=True)
+        self.assertEqual(page.request.path, '/auth/reset-password')
+
+        def choose(password, confirm):
+            return self.client.post('/auth/reset-password', data={'password': password, 'confirm_password': confirm})
+        self.assertIn(b'at least 6 characters', choose('abc', 'abc').data)
+        self.assertIn(b'do not match', choose('new-secret', 'other-secret').data)
+        self.assertEqual(choose('new-secret', 'new-secret').headers['Location'], '/auth/login')
+        response = self.client.post('/auth/login', data={'email': 'planner-test-owner', 'password': 'new-secret'})
+        self.assertEqual(response.headers['Location'], '/dashboard')
+        # Neither the OTP nor the reset page can be used a second time.
+        self.assertEqual(self.client.post(verify, data={'otp': otp}).headers['Location'], '/auth/forgot-password')
+        self.assertEqual(choose('again-secret', 'again-secret').headers['Location'], '/auth/forgot-password')
+
+    def test_password_cannot_be_reset_without_the_otp(self):
+        response = self.client.post(
+            '/auth/reset-password?email=planner-test-owner',
+            data={'password': 'hacked-1', 'confirm_password': 'hacked-1', 'email': 'planner-test-owner'},
+        )
+        self.assertEqual(response.headers['Location'], '/auth/forgot-password')
+        self.assertEqual(db.session.get(User, self.owner_id).password, 'unused')
+
+        _, otp = self.request_otp()
+        verify = '/auth/verify-otp?email=planner-test-owner'
+        for _ in range(5):
+            self.client.post(verify, data={'otp': 'wrong'})
+        self.assertEqual(self.client.post(verify, data={'otp': otp}).headers['Location'], '/auth/forgot-password')
+
+        _, otp = self.request_otp()
+        with patch('auth.routes.time.time', return_value=9e12):
+            self.assertEqual(self.client.post(verify, data={'otp': otp}).headers['Location'], '/auth/forgot-password')
+
+    def test_forgot_password_shows_why_no_email_was_sent(self):
+        page, otp = self.request_otp('nobody@example.com')
+        self.assertIsNone(otp)
+        self.assertIn(b'No account uses this email', page.data)
+        with patch.dict('os.environ', {'MAIL_USERNAME': '', 'MAIL_PASSWORD': ''}):
+            page = self.client.post('/auth/forgot-password', data={'email': 'planner-test-owner'}, follow_redirects=True)
+        self.assertEqual((page.status_code, page.request.path), (200, '/auth/forgot-password'))
+        self.assertIn(b'The OTP email could not be sent', page.data)
+
+    def test_ai_emergency_words_are_whole_words(self):
+        self.sign_in(self.owner_id)
+        with patch('ai_assistant.client', None):
+            def urgency(message):
+                return self.client.post('/ai-assistant/ask', json={'message': message}).get_json().get('urgency')
+            for message in ('My dog is having a fit', 'she has FITS', 'He was poisoned', 'my cat can\u2019t breathe',
+                            'two seizures today', 'hit by a car'):
+                self.assertEqual(urgency(message), 'Emergency', message)
+            for message in ('What are the benefits of dry food?', 'a new outfit for my cat', 'is she a misfit'):
+                self.assertIsNone(urgency(message), message)
 
     def log_in(self, username, role, next_page):
         return self.client.post('/auth/login', data={
