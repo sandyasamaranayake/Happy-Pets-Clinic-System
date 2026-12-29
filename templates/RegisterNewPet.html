@@ -210,8 +210,14 @@
     petForm.elements.owner_nic.value = owner.nic || '';
   });
 
-  // Put back what was typed when the server reports a mistake.
-  for (const [name, value] of Object.entries({{ values|tojson }})) {
+  // Fill in the owner chosen on the planner, and put back what was typed
+  // when the server reports a mistake.
+  const savedValues = {{ values|tojson }};
+  if (savedValues.owner_id) {
+    ownerSelect.value = savedValues.owner_id;
+    ownerSelect.dispatchEvent(new Event('change'));
+  }
+  for (const [name, value] of Object.entries(savedValues)) {
     if (petForm.elements[name]) petForm.elements[name].value = value;
   }
   updateAgeField();

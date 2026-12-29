@@ -672,6 +672,27 @@ class PlannerRouteTests(unittest.TestCase):
         owner = User.query.filter_by(username='owner').one()
         self.assertEqual([pet.name for pet in owner.pets], ['Tommy'])
 
+        # An earlier version saved the demo pet without an owner.
+        owner.pets[0].owner = None
+        db.session.commit()
+        seed_pets()
+        self.assertEqual([pet.name for pet in owner.pets], ['Tommy'])
+        self.assertEqual(Pet.query.count(), 5)
+
+    def test_owner_without_pets_gets_a_register_button(self):
+        self.pet.owner_id = self.other_owner_id
+        db.session.commit()
+        self.sign_in(self.staff_id)
+        register = f'href="/register-pet?owner_id={self.owner_id}"'.encode()
+        for path in ('/planner', '/health-records', '/reports'):
+            page = self.client.get(path).data
+            self.assertIn(register, page)
+            self.assertIn(f'href="{path}?owner_id={self.other_owner_id}&amp;owner_query="'.encode(), page)
+            self.assertIn(b'has no registered pets yet', self.client.get(f'{path}?owner_id={self.owner_id}').data)
+        self.assertIn(f'savedValues = {{"owner_id": "{self.owner_id}"}}'.encode(),
+                      self.client.get(f'/register-pet?owner_id={self.owner_id}').data)
+        self.assertEqual(self.client.get(f'/register-pet?owner_id={self.staff_id}').status_code, 200)
+
     def test_planner_requires_login(self):
         self.assertEqual(self.client.get('/planner').status_code, 302)
 

@@ -537,9 +537,11 @@ def register_pet():
         flash(f"Successfully registered {new_pet.name} ({new_pet.pet_code}) for Owner ID #{owner.id}!", "success")
         return redirect(url_for('register_pet'))
 
+    chosen_owner = find_pet_owner(request.args.get('owner_id', ''))
     return render_template(
         'RegisterNewPet.html', active_page='register_pet', owners=pet_owners(),
-        species_options=PET_SPECIES, csrf_token=get_planner_csrf_token(), values={},
+        species_options=PET_SPECIES, csrf_token=get_planner_csrf_token(),
+        values={'owner_id': str(chosen_owner.id)} if chosen_owner else {},
     )
 
 
@@ -1129,9 +1131,17 @@ def seed_users():
 
 
 def seed_pets():
-    if not Pet.query.first():
-        # Tommy belongs to the demo owner, so the planner has a pet to show.
-        demo_owner = User.query.filter_by(username='owner', role='Pet Owner').first()
+    # Tommy belongs to the demo owner, so the planner has a pet to show.
+    demo_owner = User.query.filter_by(username='owner', role='Pet Owner').first()
+    if Pet.query.first():
+        # Databases made by an earlier version have the demo pet without an owner.
+        demo_pet = Pet.query.filter_by(
+            pet_code='PT-001', name='Tommy', owner_name='Kamal', owner_phone='0771234567', owner_id=None,
+        ).first()
+        if demo_pet and demo_owner:
+            demo_pet.owner = demo_owner
+            db.session.commit()
+    else:
         pets = [
             Pet(pet_code='PT-001', name='Tommy', species='Dog', breed='Golden Retriever', age_months=24, gender='Male', owner=demo_owner, owner_name='Kamal', owner_phone='0771234567', status='Active'),
             Pet(pet_code='PT-002', name='Milo', species='Cat', breed='Persian', age_months=12, gender='Male', owner_name='Nimal', owner_phone='0712345678', status='Active'),

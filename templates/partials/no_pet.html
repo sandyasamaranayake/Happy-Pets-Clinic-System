@@ -5,7 +5,12 @@
         <p>{{ owner_search_error }}</p>
     {% elif owner_id_value %}
         <h1>No pets found for this Owner ID</h1>
-        <p>Ask clinic staff to register the pet and link it to this owner account.</p>
+        {% if can_edit_planner %}
+            <p>This owner has no registered pets yet.</p>
+            <a class="small-button" href="{{ url_for('register_pet', owner_id=owner_id_value) }}">Register pet</a>
+        {% else %}
+            <p>Ask clinic staff to register the pet and link it to this owner account.</p>
+        {% endif %}
     {% else %}
         <h1>Search for a pet owner</h1>
         <p>Enter a Pet Owner ID above to view that owner's registered pets.</p>
